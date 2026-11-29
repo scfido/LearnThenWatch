@@ -135,6 +135,12 @@ final class RemoteNavigationChecks {
 
         menu("parent"); checkPage("pin"); noReturnButtons(); key(KeyEvent.KEYCODE_BACK); checkPage("home"); checkFocus("nav:parent");
         key(KeyEvent.KEYCODE_DPAD_CENTER); unlock(); checkPage("parent"); checkFocus("parent:enabled");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkFocus("parent:enabled");
+        check(repository.isViewingPaused(), "confirmation temporarily pauses viewing control");
+        save("parent-viewing-paused");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkFocus("parent:enabled");
+        check(!repository.isViewingPaused(), "confirmation resumes viewing control early");
+        save("parent-viewing-active");
         int tasksBefore = repository.settings().taskCount;
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);
         checkPage("parent"); checkFocus("parent:tasks");

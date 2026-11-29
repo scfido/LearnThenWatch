@@ -66,7 +66,7 @@ public final class PlaybackAccessService extends AccessibilityService {
             if (manager != null) for (AccessibilityServiceInfo service : manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
                 if (expected.equals(ComponentName.unflattenFromString(service.getId()))) { authorized = true; break; }
             }
-            return PlaybackAccessStatus.resolve(repository.hasPin(), repository.settings().enabled, authorized, isConnected(), liveStatus);
+            return PlaybackAccessStatus.resolve(repository.hasPin(), !repository.isViewingPaused(), authorized, isConnected(), liveStatus);
         } catch (RuntimeException error) {
             return new PlaybackAccessStatus(PlaybackAccessStatus.Kind.ERROR, "未生效 · 无法读取监控状态，请重试");
         }
@@ -76,7 +76,7 @@ public final class PlaybackAccessService extends AccessibilityService {
 
     private final Runnable retryFocus = () -> { if (gate != null && !shuttingDown) acquireFocus(); };
 
-    private void requestSample() {
+    void requestSample() {
         if (shuttingDown) return;
         handler.removeCallbacks(poll);
         handler.post(poll);
@@ -192,13 +192,12 @@ public final class PlaybackAccessService extends AccessibilityService {
         sampleDelayMs = 1000;
         samples++;
         if (repository == null) { repository = LearningRepository.get(this); appearanceChanged(); }
-        ParentSettings settings = repository.settings();
         if (!repository.hasPin()) {
             status(PlaybackAccessStatus.Kind.NEEDS_PIN, "未生效 · 请家长先设置 PIN");
             dismissGate(); clock.reset(); return;
         }
-        if (!settings.enabled) {
-            status(PlaybackAccessStatus.Kind.DISABLED, "未生效 · 家长已关闭管控");
+        if (repository.isViewingPaused()) {
+            liveStatus = PlaybackAccessStatus.paused();
             dismissGate(); clock.reset(); return;
         }
         if (!screenOn()) {

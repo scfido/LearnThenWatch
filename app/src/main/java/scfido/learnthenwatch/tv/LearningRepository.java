@@ -10,7 +10,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -31,6 +33,7 @@ import static scfido.learnthenwatch.tv.LearningState.*;
 
 /** The only writer of study progress, rewards and viewing consumption. */
 public final class LearningRepository {
+    private static final String VIEWING_PAUSED_UNTIL = "viewingPausedUntil";
     interface Clock { String day(); long now(); }
     private static LearningRepository singleton;
     private final Database helper;
@@ -58,11 +61,6 @@ public final class LearningRepository {
     LearningRepository(Context context, VocabularyCatalog course, Clock clock, String databaseName, String preferenceName) {
         this.course = course; this.clock = clock;
         prefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE);
-        if (!prefs.contains("migrated")) {
-            boolean oldEnabled = context.getSharedPreferences("learning", Context.MODE_PRIVATE).getBoolean("enabled", true);
-            if (!prefs.edit().putBoolean("enabled", oldEnabled).putBoolean("migrated", true).commit())
-                throw new IllegalStateException("配置保存失败");
-        }
         helper = new Database(context, databaseName);
         helper.getWritableDatabase();
     }
@@ -75,19 +73,22 @@ public final class LearningRepository {
         s.dailyLimitMinutes = prefs.getInt("dailyLimitMinutes", 60); s.dailyNewLimit = prefs.getInt("dailyNewLimit", 5);
         s.currentUnit = prefs.getInt("currentUnit", 0); s.volume = prefs.getInt("volume", 80);
         s.stage = prefs.getString("stage", "KET"); s.autoSpeak = prefs.getBoolean("autoSpeak", true);
-        s.chineseHints = prefs.getBoolean("chineseHints", true); s.enabled = prefs.getBoolean("enabled", true);
+        s.chineseHints = prefs.getBoolean("chineseHints", true);
         s.themeMode = ThemeMode.fromStored(prefs.getString("themeMode", "auto"));
         return s;
     }
 
-    public synchronized void saveSettings(ParentSettings settings) {
+    public synchronized void saveSettings(ParentSettings settings) { saveSettings(settings, false); }
+
+    private void saveSettings(ParentSettings settings, boolean resetPause) {
         ParentSettings s = settings.copy(); s.validate();
-        boolean saved = prefs.edit().putInt("taskCount", s.taskCount).putInt("rewardMinutes", s.rewardMinutes)
+        SharedPreferences.Editor editor = prefs.edit().putInt("taskCount", s.taskCount).putInt("rewardMinutes", s.rewardMinutes)
                 .putInt("dailyLimitMinutes", s.dailyLimitMinutes).putInt("dailyNewLimit", s.dailyNewLimit)
                 .putInt("currentUnit", s.currentUnit).putInt("volume", s.volume).putString("stage", s.stage)
                 .putBoolean("autoSpeak", s.autoSpeak).putBoolean("chineseHints", s.chineseHints)
-                .putBoolean("enabled", s.enabled).putString("themeMode", s.themeMode.storedValue).commit();
-        if (!saved) throw new IllegalStateException("配置保存失败");
+                .putString("themeMode", s.themeMode.storedValue);
+        if (resetPause) editor.remove(VIEWING_PAUSED_UNTIL);
+        if (!editor.commit()) throw new IllegalStateException("配置保存失败");
         snapshot(); // A lower daily limit clips the wallet immediately.
     }
 
@@ -306,7 +307,40 @@ public final class LearningRepository {
     // Recovery needs only these flags, not the curriculum or a writable database at boot.
     static boolean monitorRecoveryEnabled(Context context) {
         SharedPreferences settings = context.getSharedPreferences("study_settings", Context.MODE_PRIVATE);
-        return settings.contains("pinHash") && settings.contains("pinSalt") && settings.getBoolean("enabled", true);
+        return settings.contains("pinHash") && settings.contains("pinSalt")
+                && viewingPausedUntil(settings, System.currentTimeMillis()) == 0;
+    }
+
+    static long viewingPausedUntil(Context context) {
+        return viewingPausedUntil(context.getSharedPreferences("study_settings", Context.MODE_PRIVATE),
+                System.currentTimeMillis());
+    }
+
+    private static long viewingPausedUntil(SharedPreferences settings, long now) {
+        long until = settings.getLong(VIEWING_PAUSED_UNTIL, 0);
+        return until > now ? until : 0;
+    }
+
+    public synchronized boolean isViewingPaused() {
+        return viewingPausedUntil(prefs, clock.now()) != 0;
+    }
+
+    public synchronized void toggleViewingPause() {
+        long now = clock.now();
+        long until = viewingPausedUntil(prefs, now) == 0 ? nextViewingResume(now, ZoneId.systemDefault()) : 0;
+        saveViewingPause(until);
+    }
+
+    private static long nextViewingResume(long now, ZoneId zone) {
+        LocalDate date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        long today = date.atTime(3, 0).atZone(zone).toInstant().toEpochMilli();
+        if (now < today) return today;
+        return date.plusDays(1).atTime(3, 0).atZone(zone).toInstant().toEpochMilli();
+    }
+
+    private void saveViewingPause(long until) {
+        if (!prefs.edit().putLong(VIEWING_PAUSED_UNTIL, until).remove("enabled").commit())
+            throw new IllegalStateException("配置保存失败");
     }
 
     public synchronized void setPin(String pin) {
@@ -330,7 +364,9 @@ public final class LearningRepository {
 
     public synchronized long pinLockUntil() { return prefs.getLong("pinLockUntil", 0); }
 
-    public synchronized void restoreDefaults() { saveSettings(new ParentSettings()); }
+    public synchronized void restoreDefaults() {
+        saveSettings(new ParentSettings(), true);
+    }
 
     /** This deliberately preserves the parent's PIN and preferences. UI requires authentication. */
     public synchronized void resetLearning() {

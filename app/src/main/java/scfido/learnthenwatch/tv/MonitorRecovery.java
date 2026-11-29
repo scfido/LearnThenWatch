@@ -51,6 +51,10 @@ final class MonitorRecovery {
         Context app = context.getApplicationContext();
         HANDLER.post(() -> {
             try {
+                if (MonitorBootReceiver.scheduleViewingResume(app)) {
+                    if (active != null) active.finish();
+                    return;
+                }
                 if (active != null) return;
                 active = new MonitorRecovery(app);
                 active.check();

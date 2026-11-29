@@ -107,7 +107,7 @@ final class PlaybackAccessServiceChecks {
             public String day() { return java.time.LocalDate.now().toString(); }
             public long now() { return System.currentTimeMillis(); }
         }, database, preferences);
-        repo.setPin("2468"); ParentSettings settings = repo.settings(); settings.enabled = true; settings.autoSpeak = false;
+        repo.setPin("2468"); ParentSettings settings = repo.settings(); settings.autoSpeak = false;
         settings.themeMode = themeMode; repo.saveSettings(settings);
         synchronized (LearningRepository.class) { original = singleton.get(null); singleton.set(null, repo); installed = true; }
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, new IntentFilter(ACTION), Context.RECEIVER_EXPORTED);

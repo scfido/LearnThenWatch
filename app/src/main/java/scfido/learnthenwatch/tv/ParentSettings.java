@@ -12,7 +12,6 @@ public final class ParentSettings {
     public ThemeMode themeMode = ThemeMode.AUTO;
     public boolean autoSpeak = true;
     public boolean chineseHints = true;
-    public boolean enabled = true;
 
     public ParentSettings copy() {
         ParentSettings c = new ParentSettings();
@@ -20,7 +19,7 @@ public final class ParentSettings {
         c.dailyLimitMinutes = dailyLimitMinutes; c.dailyNewLimit = dailyNewLimit;
         c.currentUnit = currentUnit; c.volume = volume; c.stage = stage;
         c.themeMode = themeMode;
-        c.autoSpeak = autoSpeak; c.chineseHints = chineseHints; c.enabled = enabled;
+        c.autoSpeak = autoSpeak; c.chineseHints = chineseHints;
         return c;
     }
 

@@ -18,6 +18,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -91,6 +92,7 @@ public final class LearningTestRunner extends Instrumentation {
                 finish(Activity.RESULT_OK, result); return;
             }
             defaultsAndPin();
+            viewingPause();
             legacyIntroductionUpgrade();
             correctionRecoveryAndReward();
             dailyLimitsAndRollover();
@@ -143,6 +145,36 @@ public final class LearningTestRunner extends Instrumentation {
         boolean failed = false;
         try { operation.run(); } catch (RuntimeException expected) { failed = true; }
         check(failed, message);
+    }
+
+    private void viewingPause() {
+        fresh();
+        context.getSharedPreferences(prefsName, 0).edit().putBoolean("enabled", false).commit();
+        check(!repo.isViewingPaused(), "legacy permanent disable is retired on upgrade");
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate date = LocalDate.parse(clock.date);
+        long today = date.atTime(3, 0).atZone(zone).toInstant().toEpochMilli();
+        long tomorrow = date.plusDays(1).atTime(3, 0).atZone(zone).toInstant().toEpochMilli();
+        clock.time = today - 2;
+        repo.toggleViewingPause();
+        repo.saveSettings(repo.settings());
+        repo.closeForTests();
+        clock.time = today - 1;
+        repo = new LearningRepository(context, fixture(), clock, dbName, prefsName);
+        check(repo.isViewingPaused(), "pause persists across settings edits and repository reload");
+        clock.time = today;
+        check(!repo.isViewingPaused(), "watching control returns at exactly 3 AM");
+        repo.toggleViewingPause();
+        clock.time = tomorrow - 1;
+        check(repo.isViewingPaused(), "pausing at 3 AM lasts until the following date at 3 AM");
+        clock.time = tomorrow;
+        check(!repo.isViewingPaused(), "pause ends the following date at 3 AM");
+        repo.toggleViewingPause();
+        repo.toggleViewingPause();
+        check(!repo.isViewingPaused(), "parent can resume early");
+        repo.toggleViewingPause();
+        repo.restoreDefaults();
+        check(!repo.isViewingPaused(), "restoring defaults resumes control");
     }
 
     private void defaultsAndPin() {
@@ -502,7 +534,7 @@ public final class LearningTestRunner extends Instrumentation {
                 public String day() { return LocalDate.now().toString(); }
                 public long now() { return System.currentTimeMillis(); }
             }, dbName, prefsName);
-            repo.setPin("2468"); ParentSettings settings = repo.settings(); settings.enabled = true; repo.saveSettings(settings);
+            repo.setPin("2468");
             synchronized (LearningRepository.class) {
                 previousSingleton[0] = singleton.get(null); singleton.set(null, repo); installed = true;
             }

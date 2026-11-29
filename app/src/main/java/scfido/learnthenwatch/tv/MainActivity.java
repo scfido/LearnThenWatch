@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler();
     private int renderVersion;
     private long confirmVersion;
-    private TextView balanceLabel, dailyLabel, statusLabel, monitorAdvice, pinDots, pinMessage;
+    private TextView balanceLabel, dailyLabel, statusLabel, monitorAdvice, viewingControlLabel, pinDots, pinMessage;
     private boolean parentAuthenticated, confirmingPin, pinSetup, pinBusy;
     private String pendingPin, pinInput = "";
     private final Runnable tick = new Runnable() {
@@ -189,7 +189,7 @@ public final class MainActivity extends Activity {
         if (repository == null) return;
         theme.refresh(repository.settings().themeMode, null); theme.applyWindow(this, false);
         stopMedia(); renderVersion++; scroll = null; pageRoot = null; defaultFocus = null;
-        balanceLabel = null; dailyLabel = null; statusLabel = null; monitorAdvice = null; pinGrid = null;
+        balanceLabel = null; dailyLabel = null; statusLabel = null; monitorAdvice = null; viewingControlLabel = null; pinGrid = null;
         targets.clear(); menu.clear(); menuByName.clear();
         Screen destination = navigation.current();
         if (protectedPage(destination.name) && !parentAuthenticated) {
@@ -329,6 +329,11 @@ public final class MainActivity extends Activity {
                 statusLabel.setText(status.message);
                 if (monitorAdvice != null) monitorAdvice.setText(monitorAdvice(status.kind));
             }
+            if (viewingControlLabel != null) {
+                String text = repository.isViewingPaused() ? "暂停中 · 按确认键提前恢复"
+                        : "开启 · 按确认键暂停至下次凌晨 3 点";
+                if (!text.contentEquals(viewingControlLabel.getText())) viewingControlLabel.setText(text);
+            }
         } catch (RuntimeException error) { if (statusLabel != null) statusLabel.setText("本机数据暂不可用，请联系家长"); }
     }
     private void startStudy(boolean demo) {
@@ -405,9 +410,19 @@ public final class MainActivity extends Activity {
     private void sectionTitle(String label) { TvUiTheme.add(content, theme.title(label, 22), 20); }
     private void parent() {
         ParentSettings s = repository.settings(); shell("家长配置", "确认键切换设置 · 每日上限即时生效");
-        statusLabel = theme.text("", 18, ACCENT); TvUiTheme.add(content, statusLabel, 10); refreshHomeCounters();
+        statusLabel = theme.text("", 18, ACCENT); TvUiTheme.add(content, statusLabel, 10);
         sectionTitle("观看规则");
-        setting("parent:enabled", "观看管控", s.enabled ? "开启" : "关闭", v -> v.enabled = !v.enabled);
+        LinearLayout viewingControl = tile("parent:enabled", "观看管控", "", () -> {
+            if (!parentAuthenticated) { renderCurrent(); return; }
+            try {
+                repository.toggleViewingPause();
+                notifyService();
+                refreshHomeCounters();
+            } catch (RuntimeException error) { toast("设置未保存，请重试"); }
+        });
+        viewingControlLabel = theme.text("", 18, MUTED);
+        TvUiTheme.add(viewingControl, viewingControlLabel, 6);
+        refreshHomeCounters();
         setting("parent:tasks", "每轮主任务", s.taskCount + " 项", v -> v.taskCount = cycle(v.taskCount, new int[]{3, 5, 8, 10}));
         setting("parent:reward", "每轮兑换", s.rewardMinutes + " 分钟", v -> v.rewardMinutes = cycle(v.rewardMinutes, new int[]{5, 10, 15, 20, 30}));
         setting("parent:limit", "每日观看上限", s.dailyLimitMinutes + " 分钟", v -> v.dailyLimitMinutes = cycle(v.dailyLimitMinutes, new int[]{15, 30, 45, 60, 90, 120}));
@@ -455,7 +470,7 @@ public final class MainActivity extends Activity {
     private String monitorAdvice(PlaybackAccessStatus.Kind kind) {
         switch (kind) {
             case NEEDS_PIN: return "请先在家长配置设置四位 PIN，再开启无障碍服务。";
-            case DISABLED: return "请在家长配置开启「观看管控」。";
+            case DISABLED: return "需要提前恢复时，请在家长配置选择「观看管控」，按遥控器确认键。";
             case NEEDS_PERMISSION: return "请进入电视系统设置，在无障碍中开启「电视英语 · 观看管控」。";
             case CONNECTING: return "无障碍已开启，正在等待系统连接。若持续未连接，请在系统设置关闭再开启该服务，并允许应用后台运行。";
             case ERROR: return "请检查系统无障碍服务，或重新打开应用重试。学习记录会保留。";
