@@ -33,12 +33,10 @@ traditional to simplified Chinese with OpenCC. The source download mirror and
 SHA-256 hashes are recorded in coverage.json. The original source's full corpus
 is not included. No Tatoeba audio recordings are used.
 
-Offline pronunciation
-The included pronunciation files were synthesized locally from the vocabulary
-headwords using Microsoft Zira Desktop (en-US), then encoded as MP3. They contain
-synthetic speech, not human studio recordings. The voice engine and voice-model
-files are not redistributed. The app does not need a network connection or an
-installed Android English TTS voice to play them.
+Offline British pronunciation
+The bundled MP3s were synthesized on a development machine with Piper and the
+Cori British English voice model. The app plays the MP3s offline. Model details
+and the publisher's public-domain notice are in English-Pronunciation.txt.
 
 Review status
 All records, source references, and audio files receive automated integrity
