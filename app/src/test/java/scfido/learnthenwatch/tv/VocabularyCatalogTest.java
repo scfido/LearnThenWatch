@@ -30,6 +30,9 @@ public final class VocabularyCatalogTest {
             for (VocabularyCatalog.Item item : items) {
                 File media = new File(assets, item.audio);
                 check(media.isFile() && media.length() > 100, "Missing or empty audio: " + item.id);
+                check(item.ipa.matches("/[^/]+/"), "Missing or invalid IPA: " + item.id);
+                check(item.illustration.isEmpty() || new File(assets, item.illustration).isFile(),
+                        "Missing illustration: " + item.id);
                 audio.add(item.audio); if (item.naturalExample()) examples++;
                 for (int variant = 0; variant < 4; variant++) {
                     LessonPlanner.Question q = LessonPlanner.question(item, items, variant, new Random(item.id.hashCode() + variant));
@@ -37,10 +40,18 @@ public final class VocabularyCatalogTest {
                     check(q.correct >= 0 && q.correct < 3, "Answer not displayed: " + item.id);
                     boolean word = "LISTEN".equals(q.type) || "SENTENCE".equals(q.type);
                     check(q.options[q.correct].equals(word ? item.word : item.meaning), "Answer does not match item: " + item.id);
+                    if (word) for (String option : q.options) {
+                        check(course.findWord(level, option) != null, "English option has no catalog entry: " + option);
+                    }
                     check(item.naturalExample() || !("CONTEXT".equals(q.type) || "SENTENCE".equals(q.type)), "Definition presented as example: " + item.id);
                     questions++;
                 }
             }
+            check("/klɑːs/".equals(course.findWord(level, "class").ipa), "Expected the textbook British pronunciation of class");
+            check("/kləʊs/".equals(course.findWord(level, "close").ipa), "Expected close as an adjective");
+            check("/rɪˈkɔːd/".equals(course.findWord(level, "record").ipa), "Expected record as a verb");
+            check(!course.findWord(level, "book").illustration.isEmpty()
+                    && course.findWord(level, "break").illustration.isEmpty(), "Review images by teaching sense");
         }
         System.out.println("PASS: " + course.items.size() + " items, " + examples + " natural examples, " + audio.size()
                 + " bundled audio files, " + questions + " generated questions");

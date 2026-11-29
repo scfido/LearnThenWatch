@@ -82,6 +82,20 @@ final class RemoteNavigationChecks {
 
         // A normal answer selection keeps its focus when left is used to replay.
         key(KeyEvent.KEYCODE_DPAD_RIGHT); checkFocus("home:learn"); key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("study");
+        checkFocus("study:intro-next");
+        played = audioGeneration(); key(KeyEvent.KEYCODE_DPAD_LEFT);
+        check(audioGeneration() > played, "left replays the introduction"); checkFocus("study:intro-next");
+        check(repository.snapshot().totalAnswered == 0 && repository.history().get(0).newCount == 0,
+                "replaying an introduction does not confirm or answer");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkFocus("study:intro-next");
+        key(KeyEvent.KEYCODE_BACK); checkPage("home"); checkFocus("home:learn");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("study"); checkFocus("study:intro-next");
+        check(repository.pendingIntroductions(repository.currentSession().id).size() == 1,
+                "Back and reenter keep the confirmed card");
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        long answerFocusDeadline = SystemClock.uptimeMillis() + 2000;
+        while (!"study:option:0".equals(focusTag()) && SystemClock.uptimeMillis() < answerFocusDeadline) settle(40);
+        checkFocus("study:option:0");
         key(KeyEvent.KEYCODE_DPAD_DOWN); checkFocus("study:option:1");
         String taskId = repository.currentTask(repository.currentSession().id).id; int before = repository.snapshot().totalAnswered;
         played = audioGeneration(); key(KeyEvent.KEYCODE_DPAD_LEFT);
@@ -199,9 +213,9 @@ final class RemoteNavigationChecks {
     }
     private void seedLearning() {
         Session session = repository.ensureSession(); Task task; int guard = 0;
+        LearningTestRunner.confirmIntroductions(repository, session.id);
         while ((task = repository.currentTask(session.id)) != null) {
             if (++guard > 30) throw new AssertionError("fixture session stuck");
-            if (task.needsIntro) repository.introduceItem(session.id, task.id);
             repository.submitAnswer(session.id, task.id, task.correct);
         }
         repository.completeAndGrant(session.id);

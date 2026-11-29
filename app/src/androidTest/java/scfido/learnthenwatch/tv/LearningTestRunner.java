@@ -91,6 +91,7 @@ public final class LearningTestRunner extends Instrumentation {
                 finish(Activity.RESULT_OK, result); return;
             }
             defaultsAndPin();
+            legacyIntroductionUpgrade();
             correctionRecoveryAndReward();
             dailyLimitsAndRollover();
             sessionConfiguration();
@@ -172,13 +173,55 @@ public final class LearningTestRunner extends Instrumentation {
 
     private Session finishRound() {
         Session s = repo.ensureSession(); int guard = 0;
+        confirmIntroductions(repo, s.id);
         Task t;
         while ((t = repo.currentTask(s.id)) != null) {
             if (++guard > 100) throw new AssertionError("session did not terminate");
-            if (t.needsIntro) repo.introduceItem(s.id, t.id);
             repo.submitAnswer(s.id, t.id, t.correct);
         }
         return s;
+    }
+
+    static void confirmIntroductions(LearningRepository repository, String sessionId) {
+        for (VocabularyCatalog.Item item : repository.pendingIntroductions(sessionId))
+            repository.confirmIntroduction(sessionId, item.id);
+    }
+
+    private void legacyIntroductionUpgrade() {
+        fresh(); repo.setPin("2468");
+        Session completed = finishRound();
+        repo.completeAndGrant(completed.id);
+        Session unfinished = repo.ensureSession();
+        Task task = repo.currentTask(unfinished.id);
+        String previewed = repo.pendingIntroductions(unfinished.id).get(0).id;
+        repo.confirmIntroduction(unfinished.id, previewed);
+        Snapshot stored = repo.snapshot();
+        int newCount = repo.history().get(0).newCount;
+        repo.closeForTests();
+        try (SQLiteDatabase db = context.openOrCreateDatabase(dbName, 0, null)) {
+            // Recreate the shipped v1 progress schema while keeping the actual wallet, days and tasks.
+            String columns = "item_id,stage,introduced_day,due_day,last_review_day,review_step,mastered,wrong_count";
+            db.execSQL("ALTER TABLE progress RENAME TO progress_v2");
+            db.execSQL("CREATE TABLE progress(item_id TEXT PRIMARY KEY,stage TEXT NOT NULL,introduced_day TEXT NOT NULL,"
+                    + "due_day TEXT NOT NULL,last_review_day TEXT NOT NULL,review_step INTEGER NOT NULL,"
+                    + "mastered INTEGER NOT NULL DEFAULT 0,wrong_count INTEGER NOT NULL DEFAULT 0)");
+            db.execSQL("INSERT INTO progress(" + columns + ") SELECT " + columns + " FROM progress_v2");
+            db.execSQL("DROP TABLE progress_v2");
+            db.execSQL("CREATE INDEX progress_due ON progress(stage,due_day)");
+            db.setVersion(1);
+        }
+        repo = new LearningRepository(context, fixture(), clock, dbName, prefsName);
+        check(repo.ensureSession().id.equals(unfinished.id)
+                        && Arrays.equals(task.options, repo.currentTask(unfinished.id).options),
+                "v1 session and answer options survive upgrade");
+        check(repo.pendingIntroductions(unfinished.id).get(0).id.equals(previewed),
+                "a v1 preview without a first answer still requires a real introduction");
+        repo.confirmIntroduction(unfinished.id, previewed);
+        check(repo.history().get(0).newCount == newCount, "confirming a legacy preview does not count it twice");
+        Snapshot upgraded = repo.snapshot();
+        check(upgraded.balanceMs == stored.balanceMs && upgraded.learnedCount == stored.learnedCount
+                        && upgraded.totalAnswered == stored.totalAnswered && upgraded.todayRounds == stored.todayRounds,
+                "v1 balance, learned words, answers and completed rounds survive upgrade");
     }
 
     private void correctionRecoveryAndReward() {
@@ -186,18 +229,28 @@ public final class LearningTestRunner extends Instrumentation {
         Task first = repo.currentTask(s.id); String taskId = first.id;
         expectFailure(() -> repo.completeAndGrant(s.id), "unfinished session cannot award");
         String[] order = first.options.clone();
-        repo.introduceItem(s.id, first.id);
+        List<VocabularyCatalog.Item> pending = repo.pendingIntroductions(s.id);
+        check(pending.size() == 2 && !pending.get(0).id.equals(pending.get(1).id), "two distinct words precede the main tasks");
+        int correct = first.correct;
+        expectFailure(() -> repo.submitAnswer(s.id, taskId, correct), "questions wait for the whole introduction group");
+        expectFailure(() -> repo.confirmIntroduction(s.id, pending.get(1).id), "a stale action cannot skip the first card");
+        repo.confirmIntroduction(s.id, pending.get(0).id);
+        repo.confirmIntroduction(s.id, pending.get(0).id);
+        check(repo.history().get(0).newCount == 1 && repo.snapshot().learnedCount == 0
+                && repo.snapshot().totalAnswered == 0, "confirmation uses one slot and records no answer");
         repo.closeForTests(); repo = new LearningRepository(context, fixture(), clock, dbName, prefsName);
         check(repo.ensureSession().id.equals(s.id), "unfinished session recovered");
         first = repo.currentTask(s.id);
-        check(Arrays.equals(order, first.options) && !first.needsIntro, "question order and introduction recovered");
+        check(Arrays.equals(order, first.options) && repo.pendingIntroductions(s.id).size() == 1
+                && repo.pendingIntroductions(s.id).get(0).id.equals(pending.get(1).id),
+                "question order and remaining card recover together");
+        confirmIntroductions(repo, s.id);
         repo.submitAnswer(s.id, first.id, (first.correct + 1) % first.options.length);
         int total = repo.snapshot().totalAnswered;
         repo.submitAnswer(s.id, first.id, first.correct);
         check(repo.snapshot().totalAnswered == total, "duplicate main answer is idempotent");
         Task t;
         while ((t = repo.currentTask(s.id)) != null && !t.correction) {
-            if (t.needsIntro) repo.introduceItem(s.id, t.id);
             repo.submitAnswer(s.id, t.id, t.correct);
         }
         check(t != null && t.id.equals(taskId) && t.correction, "corrections follow all main tasks");
@@ -322,7 +375,7 @@ public final class LearningTestRunner extends Instrumentation {
         fresh(); repo.setPin("2468");
         ParentSettings settings = repo.settings(); settings.taskCount = 1; repo.saveSettings(settings);
         Session session = repo.ensureSession(); Task main = repo.currentTask(session.id);
-        repo.introduceItem(session.id, main.id); main = repo.currentTask(session.id);
+        confirmIntroductions(repo, session.id);
         int wrong = (main.correct + 1) % main.options.length;
         repo.submitAnswer(session.id, main, wrong);
         repo.submitAnswer(session.id, main, wrong);
@@ -341,7 +394,7 @@ public final class LearningTestRunner extends Instrumentation {
     }
 
     private void previewScreen(String kind) throws Exception {
-        if (!Arrays.asList("home", "lesson", "map", "progress", "parent-settings", "pin").contains(kind))
+        if (!Arrays.asList("home", "lesson", "introduction", "map", "progress", "parent-settings", "pin").contains(kind))
             throw new IllegalArgumentException("Unknown screenshot screen: " + kind);
         if (PlaybackAccessService.instance != null)
             throw new IllegalStateException("Disable the debug monitor before screenshot previews");
@@ -366,7 +419,7 @@ public final class LearningTestRunner extends Instrumentation {
                 for (int round = 0; round <= day % 3; round++) {
                     if (day % 2 == 0) {
                         Session session = repo.ensureSession(); Task task = repo.currentTask(session.id);
-                        if (task.needsIntro) repo.introduceItem(session.id, task.id);
+                        confirmIntroductions(repo, session.id);
                         repo.submitAnswer(session.id, task.id, (task.correct + 1) % task.options.length);
                     }
                     Session completed = finishRound(); repo.completeAndGrant(completed.id);
@@ -376,13 +429,15 @@ public final class LearningTestRunner extends Instrumentation {
             synchronized (LearningRepository.class) { singleton.set(null, repo); }
             activity = startActivitySync(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             final Activity preview = activity;
-            final String page = "lesson".equals(kind) ? "study" : "progress".equals(kind) ? "records"
+            if ("lesson".equals(kind)) confirmIntroductions(repo, repo.ensureSession().id);
+            final String page = "lesson".equals(kind) || "introduction".equals(kind) ? "study" : "progress".equals(kind) ? "records"
                     : "parent-settings".equals(kind) ? "parent" : kind;
             runOnMainSync(() -> {
                 try {
                     Field authenticated = MainActivity.class.getDeclaredField("parentAuthenticated"); authenticated.setAccessible(true); authenticated.set(preview, true);
                     Method go = MainActivity.class.getDeclaredMethod("go", ScreenHistory.Screen.class); go.setAccessible(true);
-                    go.invoke(preview, new ScreenHistory.Screen(page));
+                    go.invoke(preview, "introduction".equals(kind)
+                            ? new ScreenHistory.Screen("study", "demo") : new ScreenHistory.Screen(page));
                 } catch (Exception error) { throw new IllegalStateException(error); }
             });
             waitForIdleSync();

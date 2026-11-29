@@ -21,7 +21,7 @@ public final class LearningState {
         public String id, itemId, type, prompt, explanation;
         public String[] options;
         public int correct, correctionAttempts;
-        public boolean correction, introduced, needsIntro;
+        public boolean correction;
     }
 
     public static final class AnswerResult {

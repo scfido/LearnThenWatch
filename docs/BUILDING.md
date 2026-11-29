@@ -5,7 +5,7 @@
 - JDK 17、Gradle Wrapper 8.11.1、Android Gradle Plugin 8.9.2。
 - Android SDK Platform 35、Build Tools 35.0.0；设置 `ANDROID_HOME` 或不入库的 `local.properties` 中的 `sdk.dir`。
 - minSdk 26、targetSdk 28、compileSdk 35。升级 targetSdk 时须验证无障碍、覆盖层和音频焦点。APK 通过 GitHub Releases 分发，Google Play 目标 API 截止日期检查不适用于此发布渠道。
-- 普通 APK 构建直接打包已提交课程和音频，无需重新下载语料或在 Windows 合成发音。
+- 普通 APK 构建直接打包已提交的课程表、音频和插画。内容再生成流程见 [课程与覆盖说明](CONTENT.md)。
 
 `app/src/main` 包含正式源码、Manifest、资源与 assets；`app/src/test` 是 JUnit；`app/src/androidTest` 是设备测试。维护工具在 `tools`，文档在 `docs`。
 
@@ -43,7 +43,7 @@ python tools/capture_screenshots.py --device <DEVICE>
 python tools/check_playback_access.py --device <DEVICE> --skip-standby
 ```
 
-监控回归同时检查首次零余额拦截和观看时间耗尽后的答题焦点：默认选中第一个答案，遥控器下键选择第二个，上键返回第一个，移动焦点不提交答案。添加 `--screenshots-dir build/device-checks/focus` 可保存时间耗尽后的答案焦点图，供视觉检查；测试在电视上绘制当前已布局的到时学习页视图，避免播放器受保护画面导致系统截图失败，且仅使用隔离测试记录。到时学习页由普通应用窗口承载，以让系统原生音量条位于其上方；音量检查还保存系统窗口信息，不能只凭窗口存在判断没有遮挡。
+监控回归检查首次零余额拦截和观看到期后先确认新词再答题的流程。答题时默认选中第一个答案，遥控器下键选择第二个，上键返回第一个，移动焦点不提交答案。添加 `--screenshots-dir build/device-checks/focus` 可保存到期词卡及答案焦点图。测试在电视上绘制实际学习页，避免受保护的视频画面影响截图。到时学习页由普通应用窗口承载，音量检查同时核对原生音量窗口是否显示在学习页上方。
 
 `run_device_checks.py --suite sqlite|ui|remote` 可分别运行。测试使用隔离数据库、偏好与 PIN，不更改电视日期；临时停用冲突的学习管控服务，保留其他服务，结束时恢复原列表和无障碍总开关。不要并行运行设备工具。电脑进程被强杀时，应核对并恢复原无障碍列表。
 
@@ -60,11 +60,13 @@ python tools/check_monitor_recovery.py --device <DEVICE> --reboot --standby
 
 截图工具生成五张画面至 `docs/screenshots`，使用演示记录，结束后删除演示数据。监控检查会实际播放、暂停和切换 Home，应在[已验证的兼容环境](VALIDATION.md)运行；页面变化可能影响自动选片。当前小米固件待机会强停进程，使用 `--skip-standby`；普通待机恢复只在确认支持的固件上验收。
 
+用 `capture_screenshots.py --device <DEVICE> --screens introduction lesson --output-dir build/device-checks/learning` 查看新词卡和题目。浅深色各检查一次，核对音标和英文选项在电视上完整可读。
+
 主题修改需运行 `ui` 与 `remote` 检查，覆盖准备期间、答题反馈和完成页切换配色后的焦点、发音与记录；`run_device_checks.py --device <DEVICE> --suite theme` 可单独检查主题设置的遥控器操作。分别使用 `capture_screenshots.py --device <DEVICE> --theme light` 和 `--theme dark` 查看两种配色，可用 `--output-dir build/theme-checks/light` 等参数指定截图目录。自动模式还需在前台切换电视系统主题，检查 PIN 输入和当前学习视图的连续性；使用 `check_playback_access.py --device <DEVICE> --skip-standby --theme dark` 验证深色自动学习页。
 
 ## 观看到期过渡回归
 
-修改观看过渡后，除基线构建和课程校验外，在明确指定的电视上串行运行 `run_device_checks.py --suite ui` 和 `check_playback_access.py --skip-standby`（均需指定 `--device <DEVICE>`）。UI 检查覆盖显示真实题目后的两秒内禁止作答与自动发音、关闭页面后取消准备回调，以及完成页双按钮、焦点连接和额度再次校验；播放检查覆盖到期后没有独立等待页、准备期间不提交答案和不扣观看时间。
+修改观看过渡后，除基线构建和课程校验外，在明确指定的电视上串行运行 `run_device_checks.py --suite ui` 和 `check_playback_access.py --skip-standby`（均需指定 `--device <DEVICE>`）。UI 检查覆盖词卡显示后的两秒准备期、关闭页面后取消准备回调，以及完成页双按钮、焦点连接和额度再次校验。播放检查核对首张词卡或题目随过渡出现，准备期间答题记录和观看额度维持原值。
 
 另需实看实际 bilibili 播放：剩余 30 秒时顶部只有约 4dp 的窄条，暂停后不再缩短，恢复后继续；离开播放器、待机或关闭管控时移除。检查约 600ms 的视频渐隐与题目渐显是否连续、有无黑屏或视频闪回；题目完全显示两秒后才启用答案和自动发音。准备中检查返回与原生音量条，完成后分别验证回学习首页、返回原播放器，以及当天额度用完时不能继续观看。使用隔离记录，保留正式学习数据和无关无障碍服务；截图不能代替动画及真实遥控器验收。
 

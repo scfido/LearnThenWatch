@@ -484,12 +484,22 @@ public final class MainActivity extends Activity {
         TvUiTheme.add(content, theme.text("KET " + repository.curriculum().stage("KET").size() + " 项 · PET " + repository.curriculum().stage("PET").size() + " 项", 23, ACCENT), 16);
         try {
             String[] files = getAssets().list("licenses");
-            if (files != null) for (String name : files) action("sources:" + name, name + "  ›", () -> go(new Screen("license", name)));
+            if (files != null) for (String name : files) {
+                action("sources:" + name, sourceLabel(name) + "  ›", () -> go(new Screen("license", name)));
+            }
         } catch (Exception e) { toast("来源列表暂不可用"); }
+    }
+    private static String sourceLabel(String name) {
+        switch (name) {
+            case "Word-Atlas-CC-BY-4.0.txt": return "词光插画与音标署名";
+            case "English-Pronunciation.txt": return "英式音标与朗读来源";
+            case "illustration-attribution.tsv": return "逐词插画来源";
+            default: return name;
+        }
     }
     private void license(String name) {
         if (name.contains("/") || name.contains("..")) throw new IllegalArgumentException("来源路径无效");
-        shell("来源与授权", name);
+        shell("来源与授权", sourceLabel(name));
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(getAssets().open("licenses/" + name), "UTF-8"))) {
             StringBuilder all = new StringBuilder(); String line; while ((line = reader.readLine()) != null) all.append(line).append('\n');
             TextView text = theme.text(all.toString(), 18, TEXT); text.setFocusable(true); register(text, "license:text");

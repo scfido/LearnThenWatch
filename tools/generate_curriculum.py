@@ -204,7 +204,7 @@ def main():
                 attributes.append((item_id, example, translation, attribution))
     topic_order = list(TOPICS) + ["常用词与表达"]
     items.sort(key=lambda r: (("KET", "PET").index(r[1]), topic_order.index(r[2]), 0 if r[3] in overrides or r[3].lower() in overrides else 1, r[3].lower()))
-    write_tsv(ASSETS / "curriculum.tsv", ("id", "stage", "topic", "word", "meaning", "example", "translation", "audio"), items)
+    write_tsv(CACHE / "curriculum-base.tsv", ("id", "stage", "topic", "word", "meaning", "example", "translation", "audio"), items)
     write_tsv(notices / "reference-coverage.tsv", ("stage", "source_headword", "course_word", "item_id"), mapping)
     write_tsv(notices / "uncovered.tsv", ("stage", "source_headword", "reason"), missing)
     write_tsv(notices / "sentence-attribution.tsv", ("item_id", "english", "chinese_simplified", "attribution"), attributes)

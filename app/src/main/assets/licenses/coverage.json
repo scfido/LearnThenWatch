@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.07",
+  "version": "2026.11.29",
   "reference_headwords": {
     "KET": 1733,
     "PET": 3113
@@ -41,5 +41,19 @@
       "url": "https://raw.githubusercontent.com/shaoshengsong/pytorch-transformer-en-zh-translation-demo/main/cmn-eng/cmn.txt",
       "sha256": "4ac42e73300680f1ee96deb4b1deace129f207f329acdc3632ac65ad7166941b"
     }
+  },
+  "pronunciation": {
+    "accent": "en-GB",
+    "model": "en_GB-cori-medium",
+    "model_revision": "v1.0.0",
+    "model_sha256": "1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d",
+    "piper": "1.8.0",
+    "ipa_items": 4815,
+    "atlas_ipa_words": 93
+  },
+  "illustrations": {
+    "source_revision": "c7bc4eef9fd93a09e84be584044ec441bac0b47b",
+    "items": 76,
+    "files": 54
   }
 }

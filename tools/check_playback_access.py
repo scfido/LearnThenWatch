@@ -188,6 +188,11 @@ try:
                     time.sleep(.15)
                 if args.screenshots_dir:
                     (args.screenshots_dir / "silent-fade-windows.txt").write_text("\n".join(snapshots), encoding="utf-8")
+            elif event in ("INITIAL_FIRST_CARD", "INITIAL_LAST_CARD", "EXPIRED_FIRST_CARD", "EXPIRED_LAST_CARD"):
+                if event.startswith("EXPIRED"):
+                    capture_focus(event.lower().replace("_", "-") + ".png")
+                key("KEYCODE_DPAD_CENTER")
+                command("intro_next")
             elif event in ("INITIAL_DOWN", "EXPIRED_DOWN"):
                 key("KEYCODE_DPAD_DOWN")
                 if event == "EXPIRED_DOWN":

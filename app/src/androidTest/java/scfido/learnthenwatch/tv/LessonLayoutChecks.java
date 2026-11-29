@@ -55,13 +55,14 @@ final class LessonLayoutChecks {
         String[] meanings = {"苹果", "桥", "聪明的", "节日", "图书馆", "旅程"};
         for (int n = 0; n < words.length; n++) items.add(new VocabularyCatalog.Item("ui_" + n, "KET", "探险", words[n], meanings[n],
                 n == 0 ? "I ate an apple on the bridge during our long and wonderful journey to the quiet library." : "We remember the word " + words[n] + ".",
-                "我们把新的发现记在旅行日记里，并和朋友一起分享今天的快乐。", "audio/intentionally-missing-for-ui-test.mp3"));
+                "我们把新的发现记在旅行日记里，并和朋友一起分享今天的快乐。", "audio/intentionally-missing-for-ui-test.mp3",
+                real.findWord("KET", words[n]).ipa, ""));
         // Add actual longest content too, to exercise rendering rather than a hand-selected short example.
         VocabularyCatalog.Item longest = real.items.get(0);
         for (VocabularyCatalog.Item i : real.items) if (i.example.length() > longest.example.length()) longest = i;
         items.add(new VocabularyCatalog.Item("ui_long", "KET", "长文本", longest.word,
                 "为实现目标而不断努力并与伙伴一起克服困难的能力和勇气", longest.example,
-                "同一个词在不同的句子与文化环境中可能表达不同的意思。", longest.audio));
+                "同一个词在不同的句子与文化环境中可能表达不同的意思。", longest.audio, longest.ipa, ""));
         repository = new LearningRepository(context, new VocabularyCatalog(items), new LearningRepository.Clock() {
             public String day() { return "2030-02-01"; }
             public long now() { return 1896134400000L; }
@@ -70,7 +71,18 @@ final class LessonLayoutChecks {
         ParentSettings settings = repository.settings(); settings.taskCount = 3; settings.autoSpeak = false; repository.saveSettings(settings);
         checkPreparation();
         attach(create(false, null), 960, 540);
-        check(repository.currentTask(repository.currentSession().id).needsIntro == false, "no separate new-word confirmation page");
+        check(find("study:option:0") == null && find("study:ipa") != null, "first introduction shows IPA and no answers");
+        check(repository.history().get(0).newCount == 0, "rendering a card does not confirm it");
+        checkAppearance(ThemeMode.DARK); validate(); save("introduction-dark");
+        click("study:intro-next"); settle(250);
+        attach(create(false, null), 960, 540);
+        check(find("study:intro-next") instanceof Button
+                        && ((Button) find("study:intro-next")).getText().toString().contains("开始答题"),
+                "reopening the lesson resumes the second card");
+        check(repository.snapshot().totalAnswered == 0 && repository.history().get(0).newCount == 1,
+                "first introduction has no answer or duplicate slot");
+        click("study:intro-next"); settle(250);
+        check(find("study:option:0") != null && find("study:ipa") != null, "confirming the last card opens a question with IPA");
         checkAppearance(ThemeMode.DARK); validate(); save("question-dark");
         checkAppearance(ThemeMode.LIGHT);
         validate(); save("question");
@@ -106,6 +118,8 @@ final class LessonLayoutChecks {
         Task third = repository.currentTask(session.id);
         check(!third.id.equals(second.id), "correct answer automatically advances"); validate(); save("sentence");
         check("SENTENCE".equals(third.type), "third fixture exercises sentence blank");
+        check(((Button) find("study:option:0")).getText().toString().contains("\n/")
+                        && find("study:word") == null, "blank options show IPA while the prompt hides the answer");
         settings.autoSpeak = true; repository.saveSettings(settings);
         attach(create(false, null), 960, 540);
         check(audioGeneration() == 1, "sentence suppresses automatic pronunciation even when enabled");
@@ -152,6 +166,7 @@ final class LessonLayoutChecks {
         check(finished == 1, "exhausted allowance never invokes playback callback");
 
         // Pausing on answer feedback resumes from the persisted next task.
+        LearningTestRunner.confirmIntroductions(repository, repository.ensureSession().id);
         attach(create(false, null), 960, 540);
         session = repository.currentSession(); Task current = repository.currentTask(session.id);
         click("study:option:" + current.correct);
@@ -169,7 +184,8 @@ final class LessonLayoutChecks {
         VocabularyCatalog.Item[] extremes = { items.get(items.size() - 1),
             new VocabularyCatalog.Item("ui_phrase", "KET", "出行", "tourist information centre", "为实现目标而不断努力并与伙伴一起克服困难的能力和勇气",
                     "The tourist information centre has maps and helpful advice for every young visitor.",
-                    "旅游信息中心提供地图，并为每一位年轻的游客提供有用的建议。", longest.audio) };
+                    "旅游信息中心提供地图，并为每一位年轻的游客提供有用的建议。", longest.audio,
+                    "/ˈtʊərɪst ˌɪnfəˈmeɪʃən ˈsentə/", "") };
         for (int height : new int[]{540, 480}) for (VocabularyCatalog.Item item : extremes) {
             attach(create(false, item), height == 540 ? 960 : 853, height);
             checkAppearance(ThemeMode.DARK);
@@ -177,9 +193,15 @@ final class LessonLayoutChecks {
         }
         // Demos must follow the same single-screen layout without changing the wallet or progress.
         long balance = repository.snapshot().balanceMs; int learned = repository.snapshot().learnedCount;
+        int newCount = repository.history().get(0).newCount;
         attach(create(true, null), 960, 540); validate();
+        click("study:intro-next"); settle(250); click("study:intro-next"); settle(250);
         click("study:unknown"); click("study:advance"); settle(220);
-        check(repository.snapshot().balanceMs == balance && repository.snapshot().learnedCount == learned, "demo remains read-only");
+        check(repository.snapshot().balanceMs == balance && repository.snapshot().learnedCount == learned
+                && repository.history().get(0).newCount == newCount, "demo introductions and answers remain read-only");
+        attach(create(false, real.findWord("KET", "book")), 960, 540);
+        check(find("study:illustration") != null, "a reviewed image loads from the installed offline assets");
+        validate(); save("illustrated-wordcard");
     }
     private void checkPreparation() throws Exception {
         ParentSettings settings = repository.settings(); settings.autoSpeak = true; repository.saveSettings(settings);
@@ -188,28 +210,24 @@ final class LessonLayoutChecks {
                 () -> returnedHome++, false, null, true));
         attach(pending[0], 960, 540);
         long spoken = audioGeneration();
-        View first = find("study:option:0");
+        View first = find("study:intro-next");
         main(() -> {
-            check(first != null && !first.isEnabled(), "preparation displays the actual disabled question");
+            check(first != null && !first.isEnabled() && find("study:option:0") == null,
+                    "preparation displays the real new-word card with its action disabled");
             screen.beginPreparation();
             screen.view().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT));
             screen.view().dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT));
             first.performClick();
         });
         settle(1100);
-        check(repository.snapshot().totalAnswered == 0 && audioGeneration() == spoken,
-                "preparation blocks shortcuts, clicks and automatic pronunciation");
+        check(repository.snapshot().totalAnswered == 0 && repository.history().get(0).newCount == 0
+                        && audioGeneration() == spoken,
+                "preparation blocks confirmations, clicks and automatic pronunciation");
         main(() -> check(!first.isEnabled(), "preparation lasts beyond one second"));
         checkAppearance(ThemeMode.DARK);
         settle(1100);
-        main(() -> check(first == find("study:option:0") && first.isEnabled() && first.hasFocus(),
-                "preparation enables and focuses the existing first answer without redrawing"));
-        main(() -> {
-            // Focus movement is completed by ViewRootImpl, outside a direct View.dispatchKeyEvent.
-            // The playback suite sends actual adb D-pad events through that system path.
-            check(first.focusSearch(View.FOCUS_DOWN) == find("study:option:1"),
-                    "the next enabled answer is reachable after preparation");
-        });
+        main(() -> check(first == find("study:intro-next") && first.isEnabled() && first.hasFocus(),
+                "preparation enables and focuses the existing card action without redrawing"));
         check(audioGeneration() > spoken, "automatic pronunciation starts after preparation");
         main(() -> pending[0] = new LessonScreen(activity, repository, () -> finished++, () -> { },
                 () -> returnedHome++, false, null, true));
@@ -217,8 +235,8 @@ final class LessonLayoutChecks {
         main(() -> { screen.beginPreparation(); screen.close(); });
         settle(2200);
         main(() -> {
-            check(screen.isPreparing() && !find("study:option:0").isEnabled(),
-                    "closed preparation never enables answers after its deadline");
+            check(screen.isPreparing() && !find("study:intro-next").isEnabled(),
+                    "closed preparation never enables the first card after its deadline");
             try {
                 java.lang.reflect.Field audio = LessonScreen.class.getDeclaredField("audio"); audio.setAccessible(true);
                 java.lang.reflect.Field player = PronunciationPlayer.class.getDeclaredField("player"); player.setAccessible(true);

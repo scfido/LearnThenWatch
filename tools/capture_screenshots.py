@@ -11,7 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True)
     screens = ("home", "lesson", "map", "progress", "parent-settings")
-    parser.add_argument("--screens", nargs="+", choices=(*screens, "pin"), default=screens)
+    parser.add_argument("--screens", nargs="+", choices=(*screens, "introduction", "pin"), default=screens)
     parser.add_argument("--theme", choices=("auto", "light", "dark"), default="auto")
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()

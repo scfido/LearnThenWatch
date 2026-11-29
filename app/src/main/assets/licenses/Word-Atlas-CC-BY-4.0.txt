@@ -1,0 +1,10 @@
+词光 · Word Atlas
+Word Atlas contributors — CC BY 4.0
+项目来源 https://github.com/designfuchen/word-atlas
+来源版本 c7bc4eef9fd93a09e84be584044ec441bac0b47b
+许可 https://creativecommons.org/licenses/by/4.0/
+源项目声明 https://github.com/designfuchen/word-atlas/blob/c7bc4eef9fd93a09e84be584044ec441bac0b47b/CONTENT_LICENSE.md
+
+本应用精选部分插画，按原始 WebP 文件分发。在 illustration-attribution.tsv
+中记录每个课程条目的原图链接与文件校验值。部分英式音标参考词光数据，
+按本应用的英式标音习惯统一符号格式。词光素材保留原许可。

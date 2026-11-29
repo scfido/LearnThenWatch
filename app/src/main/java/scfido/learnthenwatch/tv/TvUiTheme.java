@@ -143,7 +143,7 @@ public final class TvUiTheme {
     public TextView title(String value, int size) {
         TextView v = text(value, size, Role.TEXT); v.setTypeface(null, Typeface.BOLD); return v;
     }
-    public Button button(String label, boolean primary, Runnable action) {
+    public Button button(CharSequence label, boolean primary, Runnable action) {
         Context c = context;
         Button b = new Button(c); b.setText(label); b.setTextSize(20); b.setAllCaps(false);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);

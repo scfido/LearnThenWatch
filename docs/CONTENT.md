@@ -1,6 +1,6 @@
 # 离线课程与覆盖说明
 
-内容版本：`2026.11.07`。课程以 Cambridge 2025 年 8 月的 KET、PET 参考词表确定范围，使用自己的主题顺序和练习，不包含官方 PDF、试题、例句或商标素材。
+内容版本 `2026.11.29`。课程以 Cambridge 2025 年 8 月的 KET、PET 参考词表确定范围，使用自己的主题顺序和练习，不包含官方 PDF、试题、例句或商标素材。
 
 | 项目 | KET | PET |
 | --- | ---: | ---: |
@@ -20,22 +20,23 @@ PET 包含与 KET 重合的基础词，表中按阶段分别统计。变体和�
 - 暂无合适自然句的词条保留明确的 `Meaning: 单词` 词义卡，只用于认词和听辨。`VocabularyCatalog.Item.naturalExample()` 可区分二者，不能把词义卡机械挖空当作例句或语境题。
 - 语料句与目标词的意义匹配经过自动检查和抽查，全量逐句语义与难度审校尚待完成。
 
-## 离线发音
+## 英式音标、离线发音和插画
 
-3,187 份去重后的词/短语发音，约 20 MiB，使用 `Microsoft Zira Desktop`（美式英语）合成为单声道 MP3。同一个词在两个阶段共用音频，电视播放无需安装英语 TTS 或连接网络。
+全量词条附英式 IPA。选用新版人教七年级上册中常见的英式发音与标音习惯，例如 `class /klɑːs/`。以 eSpeak NG 英式发音为基础，参考 ECDICT 和词光音标，按本课词义修订多音词、缩写和短语。 [人教版教材](https://basic.smartedu.cn/tchMaterial/detail?catalogType=tchMaterial&contentId=33f98190-ed21-f303-9657-d29d792f27a9&contentType=assets_document&subCatalog=dzjc)
 
-全部音频通过文件完整性与解码检查。逐词人工听审尚待完成，缩写、多音词及英美差异是重点复核项。
+3,187 份去重后的词和短语发音使用 Piper 和 Bryce Beattie 发布的 Cori 英式语音模型在开发机合成。电视直接播放安装包里的 MP3。音频进行文件完整性与解码检查，缩写、多音词及英美差异为重点核对项。 [Cori 模型与授权](https://brycebeattie.com/files/tts/)
+
+首批 54 幅插画从词光原图中按本课词义筛选，随安装包离线提供。「课程与内容来源」列出词光署名。 [插画来源记录](../app/src/main/assets/licenses/illustration-attribution.tsv) · [词光 CC BY 4.0 授权](https://github.com/designfuchen/word-atlas/blob/c7bc4eef9fd93a09e84be584044ec441bac0b47b/CONTENT_LICENSE.md)
 
 ## 复现与检查
 
-内容生成工具只在开发机访问网络，源下载保存在被忽略的 `build/content-source`，源 URL 与 SHA-256 摘要随 `coverage.json` 保存。工具依赖：Python 3、`tools/requirements-content.txt` 中的可选依赖，以及 Windows System.Speech 英语语音。
+内容生成使用 Python 与 `tools/requirements-content.txt` 中的可选依赖。源文件存入被忽略的 `build/content-source`，源 URL 与 SHA-256 保存在 `coverage.json`。从 [Cori v1.0.0 模型目录](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/cori/medium) 将 ONNX 模型和对应 JSON 配置放入 `build/content-voice`。使用词光仓库的 `c7bc4eef9fd93a09e84be584044ec441bac0b47b` 提交。
 
 ```powershell
 pip install -r tools/requirements-content.txt
 python tools/generate_curriculum.py --download
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/Export-Pronunciation.ps1
-python tools/encode_pronunciation.py
+python tools/build_course_media.py --atlas D:/Sources/word-atlas --curriculum build/content-source/curriculum-base.tsv
 python tools/validate_curriculum.py --decode-audio
 ```
 
-`tools/editorial.tsv` 保存人工修订，修改后重新生成课程与覆盖报告。词条 ID 由规范词确定，不受排序变化影响。音频按词去重，原始词典和双语语料不随 APK 分发。
+`tools/editorial.tsv` 保存词义和例句修订，`tools/pronunciation_overrides.tsv` 保存发音校订，`tools/illustrations.tsv` 保存通过审核的插画对应关系。词条 ID 由规范词确定。APK 使用生成后的课程表、MP3 和 WebP。

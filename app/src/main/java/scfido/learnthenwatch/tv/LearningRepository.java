@@ -152,11 +152,23 @@ public final class LearningRepository {
         return currentTask(helper.getReadableDatabase(), sessionId);
     }
 
-    public synchronized void introduceItem(String sessionId, String taskId) {
+    public synchronized List<VocabularyCatalog.Item> pendingIntroductions(String sessionId) {
+        return pendingIntroductions(helper.getReadableDatabase(), sessionId);
+    }
+
+    public synchronized void confirmIntroduction(String sessionId, String itemId) {
         SQLiteDatabase db = helper.getWritableDatabase(); db.beginTransaction();
         try {
-            settleDay(db); Task task = requireCurrent(db, sessionId, taskId);
-            ensureProgress(db, course.get(task.itemId));
+            settleDay(db);
+            if (scalar(db, "SELECT COUNT(*) FROM tasks t JOIN sessions s ON s.id=t.session_id "
+                    + "WHERE s.id=? AND s.status='ACTIVE' AND t.item_id=?", sessionId, itemId) == 0)
+                throw new IllegalStateException("学习轮次已更新");
+            if (scalar(db, "SELECT COUNT(*) FROM progress WHERE item_id=? AND intro_confirmed=1", itemId) == 0) {
+                List<VocabularyCatalog.Item> pending = pendingIntroductions(db, sessionId);
+                if (pending.isEmpty() || !pending.get(0).id.equals(itemId))
+                    throw new IllegalStateException("请继续当前词卡");
+                ensureProgress(db, pending.get(0));
+            }
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
@@ -202,7 +214,8 @@ public final class LearningRepository {
                 db.setTransactionSuccessful(); return previous;
             }
             if (optionIndex < 0 || optionIndex >= next.options.length) throw new IllegalArgumentException("无效选项");
-            if (next.needsIntro) throw new IllegalStateException("请先完成新词认识");
+            if (!next.correction && !pendingIntroductions(db, sessionId).isEmpty())
+                throw new IllegalStateException("请先看完本轮的新词");
             boolean right = optionIndex == next.correct;
             ContentValues v = new ContentValues();
             if (!next.correction) {
@@ -423,9 +436,23 @@ public final class LearningRepository {
             Task t = new Task(); t.id = c.getString(0); t.itemId = c.getString(1); t.type = c.getString(2);
             t.prompt = c.getString(3); t.options = decode(c.getString(4)); t.correct = c.getInt(5);
             t.explanation = c.getString(6); t.correction = c.getInt(7) >= 0; t.correctionAttempts = c.getInt(8);
-            t.introduced = scalar(db, "SELECT COUNT(*) FROM progress WHERE item_id=?", t.itemId) > 0;
-            t.needsIntro = !t.introduced; return t;
+            return t;
         }
+    }
+
+    private List<VocabularyCatalog.Item> pendingIntroductions(SQLiteDatabase db, String sessionId) {
+        List<VocabularyCatalog.Item> pending = new ArrayList<>();
+        try (Cursor c = db.rawQuery("SELECT t.item_id FROM tasks t JOIN sessions s ON s.id=t.session_id "
+                + "LEFT JOIN progress p ON p.item_id=t.item_id WHERE s.id=? AND s.status='ACTIVE' "
+                + "AND t.first_answer<0 AND coalesce(p.intro_confirmed,0)=0 "
+                + "GROUP BY t.item_id ORDER BY min(t.position)", new String[]{sessionId})) {
+            while (c.moveToNext()) {
+                VocabularyCatalog.Item item = course.get(c.getString(0));
+                if (item == null) throw new IllegalStateException("课程条目丢失");
+                pending.add(item);
+            }
+        }
+        return pending;
     }
 
     private Task requireCurrent(SQLiteDatabase db, String sessionId, String taskId) {
@@ -435,13 +462,17 @@ public final class LearningRepository {
     }
 
     private void ensureProgress(SQLiteDatabase db, VocabularyCatalog.Item item) {
-        if (item == null) throw new IllegalStateException("课程条目丢失");
-        if (scalar(db, "SELECT COUNT(*) FROM progress WHERE item_id=?", item.id) > 0) return;
-        ContentValues p = new ContentValues(); p.put("item_id", item.id); p.put("stage", item.stage);
-        p.put("introduced_day", clock.day()); p.put("due_day", LessonPlanner.dueDate(clock.day(), 0));
+        String today = clock.day();
+        ContentValues p = new ContentValues();
+        p.put("intro_confirmed", 1);
+        p.put("introduced_day", today);
+        p.put("due_day", LessonPlanner.dueDate(today, 0));
+        // A legacy preview already used a new-word slot. Keep that count and date this actual introduction.
+        if (db.update("progress", p, "item_id=? AND intro_confirmed=0", new String[]{item.id}) > 0) return;
+        p.put("item_id", item.id); p.put("stage", item.stage);
         p.put("last_review_day", ""); p.put("review_step", 0); p.put("mastered", 0); p.put("wrong_count", 0);
         db.insertOrThrow("progress", null, p);
-        db.execSQL("UPDATE days SET new_count=new_count+1 WHERE day=?", new Object[]{clock.day()});
+        db.execSQL("UPDATE days SET new_count=new_count+1 WHERE day=?", new Object[]{today});
     }
 
     private void updateReview(SQLiteDatabase db, String itemId, boolean independentlyCorrect) {
@@ -508,7 +539,7 @@ public final class LearningRepository {
     }
 
     private static final class Database extends SQLiteOpenHelper {
-        Database(Context c, String name) { super(c, name, null, 1); }
+        Database(Context c, String name) { super(c, name, null, 2); }
         @Override public void onConfigure(SQLiteDatabase db) { db.setForeignKeyConstraintsEnabled(true); }
         @Override public void onCreate(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE wallet(id INTEGER PRIMARY KEY CHECK(id=1),day TEXT NOT NULL,balance INTEGER NOT NULL CHECK(balance>=0))");
@@ -517,10 +548,15 @@ public final class LearningRepository {
             db.execSQL("CREATE TABLE sessions(id TEXT PRIMARY KEY,stage TEXT NOT NULL,created_day TEXT NOT NULL,created_ms INTEGER NOT NULL,reward_ms INTEGER NOT NULL,task_count INTEGER NOT NULL,eligible INTEGER NOT NULL,status TEXT NOT NULL,granted_ms INTEGER NOT NULL DEFAULT 0)");
             db.execSQL("CREATE TABLE tasks(id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,position INTEGER NOT NULL,item_id TEXT NOT NULL,type TEXT NOT NULL,prompt TEXT NOT NULL,options TEXT NOT NULL,correct INTEGER NOT NULL,explanation TEXT NOT NULL,first_answer INTEGER NOT NULL DEFAULT -1,first_correct INTEGER NOT NULL DEFAULT 0,correction_attempts INTEGER NOT NULL DEFAULT 0,corrected INTEGER NOT NULL DEFAULT 0,UNIQUE(session_id,position))");
             db.execSQL("CREATE INDEX task_session ON tasks(session_id,position)");
-            db.execSQL("CREATE TABLE progress(item_id TEXT PRIMARY KEY,stage TEXT NOT NULL,introduced_day TEXT NOT NULL,due_day TEXT NOT NULL,last_review_day TEXT NOT NULL,review_step INTEGER NOT NULL,mastered INTEGER NOT NULL DEFAULT 0,wrong_count INTEGER NOT NULL DEFAULT 0)");
+            db.execSQL("CREATE TABLE progress(item_id TEXT PRIMARY KEY,stage TEXT NOT NULL,introduced_day TEXT NOT NULL,due_day TEXT NOT NULL,last_review_day TEXT NOT NULL,review_step INTEGER NOT NULL,mastered INTEGER NOT NULL DEFAULT 0,wrong_count INTEGER NOT NULL DEFAULT 0,intro_confirmed INTEGER NOT NULL DEFAULT 0)");
             db.execSQL("CREATE INDEX progress_due ON progress(stage,due_day)");
         }
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+            if (oldVersion == 1 && newVersion == 2) {
+                db.execSQL("ALTER TABLE progress ADD COLUMN intro_confirmed INTEGER NOT NULL DEFAULT 0");
+                db.execSQL("UPDATE progress SET intro_confirmed=1 WHERE last_review_day!=''");
+                return;
+            }
             throw new IllegalStateException("不支持的学习数据库版本");
         }
     }

@@ -133,12 +133,12 @@ final class PlaybackAccessServiceChecks {
         settle(1000); long beforeSamples = samples(); settle(3100);
         check(samples() - beforeSamples <= 5, "reconnect and settings bursts leave one periodic poll chain");
         check(repo.snapshot().balanceMs == 0 && repo.snapshot().todayUsedMs == 0, "reconnect grants and charges no time");
+        checkIntroductions("INITIAL");
         checkAnswerNavigation("INITIAL");
         phase("GATE_VISIBLE", "Real overlay attached; awarding one isolated learning round");
         Session finished = repo.ensureSession(); Task task; int guard = 0;
         while ((task = repo.currentTask(finished.id)) != null) {
             if (++guard > 80) throw new AssertionError("fixture session stuck");
-            if (task.needsIntro) repo.introduceItem(finished.id, task.id);
             repo.submitAnswer(finished.id, task.id, task.correct);
         }
         check(repo.completeAndGrant(finished.id) == 600000, "one round grants configured ten minutes");
@@ -213,16 +213,20 @@ final class PlaybackAccessServiceChecks {
         check(warningView() == null, "expiry removes the warning window");
         View transitionGate = gate();
         main(() -> check(transitionGate.findViewWithTag("study:transition") == null
-                && transitionGate.findViewWithTag("study:option:0") != null, "expiry shows questions without a separate waiting page"));
+                        && transitionGate.findViewWithTag("study:intro-next") != null,
+                "expiry shows the real first card without a separate waiting page"));
         int answeredAtExpiry = repo.snapshot().totalAnswered;
+        int newAtExpiry = repo.history().get(0).newCount;
         long usedAtExpiry = repo.snapshot().todayUsedMs;
         settle(1100);
         main(() -> {
-            View answer = transitionGate.findViewWithTag("study:option:0");
-            check(answer != null && !answer.isEnabled(), "visible questions remain locked during preparation");
+            View card = transitionGate.findViewWithTag("study:intro-next");
+            check(card != null && !card.isEnabled(), "the visible card remains locked during preparation");
             transitionGate.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
             transitionGate.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
         });
+        check(repo.history().get(0).newCount == newAtExpiry, "preparation does not confirm the visible word");
+        checkIntroductions("EXPIRED");
         checkAnswerNavigation("EXPIRED");
         check(audio().getStreamVolume(AudioManager.STREAM_MUSIC) == fadeOriginal
                 && !audio().isStreamMute(AudioManager.STREAM_MUSIC), "lesson restores the exact pre-fade volume and mute state");
@@ -248,7 +252,6 @@ final class PlaybackAccessServiceChecks {
         check(repo.snapshot().todayRounds == 1, "lifecycle events never issue duplicate rewards");
         Session homeRound = repo.currentSession();
         while ((task = repo.currentTask(homeRound.id)) != null) {
-            if (task.needsIntro) repo.introduceItem(homeRound.id, task.id);
             repo.submitAnswer(homeRound.id, task.id, task.correct);
         }
         repo.completeAndGrant(homeRound.id);
@@ -280,6 +283,21 @@ final class PlaybackAccessServiceChecks {
         else main(read);
         return result[0];
     }
+    private void checkIntroductions(String entry) {
+        Session round = repo.currentSession();
+        int answered = repo.snapshot().totalAnswered;
+        check(repo.pendingIntroductions(round.id).size() == 2, entry + " round starts with two new words");
+        for (int remaining = 2; remaining > 0; remaining--) {
+            await(() -> focused("study:intro-next"), 5000, entry + " gate focuses the card action");
+            phase(entry + (remaining == 2 ? "_FIRST_CARD" : "_LAST_CARD"), "Confirm the visible card using the real D-pad");
+            command("intro_next");
+            int count = remaining - 1;
+            await(() -> repo.pendingIntroductions(round.id).size() == count, 3000, entry + " selected card was saved");
+            settle(250);
+        }
+        check(repo.snapshot().totalAnswered == answered, entry + " confirming cards does not submit an answer");
+    }
+
     private void checkAnswerNavigation(String entry) {
         await(() -> focused("study:option:0"), 5000, entry + " gate initially focuses the first answer");
         int answered = repo.snapshot().totalAnswered;

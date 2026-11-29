@@ -3,12 +3,15 @@ package scfido.learnthenwatch.tv;
 import static scfido.learnthenwatch.tv.TvUiTheme.Role.*;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -16,8 +19,11 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -39,9 +45,11 @@ public final class LessonScreen {
     private final List<Button> answers = new ArrayList<>();
     private LearningState.Session session;
     private LearningState.Task active;
+    private VocabularyCatalog.Item introItem;
     private LinearLayout page, body, left, choices, footer;
     private TextView status;
     private Button secondary, replayButton;
+    private Button introAdvance;
     private boolean autoAdvance;
     private final Runnable autoNext = this::transitionNext;
     private final Runnable prepareReady = this::readyPreparation;
@@ -50,7 +58,8 @@ public final class LessonScreen {
     private LearningMascotView companion;
     private boolean closed, paused, submitting, heard, audioFailed;
     private long generation, keyGeneration = -1;
-    private int demoIndex;
+    private int demoIndex, demoIntroduced;
+    private final List<VocabularyCatalog.Item> demoWords = new ArrayList<>();
 
     public LessonScreen(Context context, LearningRepository repository, Runnable onFinished, Runnable onExit, boolean demo) {
         this(context, repository, onFinished, onExit, demo, null);
@@ -69,7 +78,7 @@ public final class LessonScreen {
                 if (SystemVolumeKeys.dispatch(context, event)) return true;
                 int key = event.getKeyCode();
                 if (LessonScreen.this.preparing && key != KeyEvent.KEYCODE_BACK) return true;
-                if (key == KeyEvent.KEYCODE_DPAD_RIGHT && review == null && active != null) {
+                if (key == KeyEvent.KEYCODE_DPAD_RIGHT && review == null && (active != null || introItem != null)) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !transitioning) {
                         if (nextAction != null) nextAction.run();
                         else if (!submitting) answer(active, (active.correct + 1) % active.options.length, true);
@@ -130,6 +139,11 @@ public final class LessonScreen {
         preparing = false;
         for (int n = 0; n < footer.getChildCount(); n++)
             if (footer.getChildAt(n) instanceof Button) footer.getChildAt(n).setEnabled(true);
+        if (introItem != null) {
+            introAdvance.requestFocus();
+            if (repository.settings().autoSpeak) play(introItem, false);
+            return;
+        }
         if (active == null || answers.isEmpty()) { root.requestFocus(View.FOCUS_DOWN); return; }
         boolean listening = "LISTEN".equals(active.type);
         for (Button answer : answers) answer.setEnabled(!listening);
@@ -152,6 +166,7 @@ public final class LessonScreen {
         generation++; handler.removeCallbacksAndMessages(null); audio.stop();
         replayAction = null; nextAction = null; transitioning = false; autoAdvance = false; secondary = null; replayButton = null;
         root.removeAllViews(); answers.clear(); active = null; submitting = false; heard = false; audioFailed = false;
+        introItem = null; introAdvance = null;
         page = TvUiTheme.column(context); page.setPadding(dp(30), dp(18), dp(30), dp(18));
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout header = TvUiTheme.row(context);
@@ -187,18 +202,43 @@ public final class LessonScreen {
             if (review != null) { showReview(); return; }
             if (demo) { renderDemo(); return; }
             if (session == null) session = repository.ensureSession();
+            List<VocabularyCatalog.Item> pending = repository.pendingIntroductions(session.id);
+            if (!pending.isEmpty()) {
+                showIntroduction(pending.get(0), pending.size() == 1);
+                return;
+            }
             LearningState.Task task = repository.currentTask(session.id);
             if (task == null) { finishRound(); return; }
-            // Presentation registers the new item; no separate introduction/confirmation page.
-            if (task.needsIntro) {
-                repository.introduceItem(session.id, task.id);
-                task = repository.currentTask(session.id);
-            }
             session = repository.currentSession();
             if (session == null || task == null) throw new IllegalStateException("任务已更新，请重试");
             showQuestion(task);
         } catch (RuntimeException error) { failure(error); }
     }
+
+    private void showIntroduction(VocabularyCatalog.Item value, boolean last) {
+        reset("认识新词", demo ? 0 : session.completedTasks, demo ? 3 : session.taskCount);
+        introItem = value;
+        detail(value);
+        addCardArtwork(value);
+        addReplay(value, false);
+        nextAction = () -> {
+            if (preparing || transitioning || submitting || paused || closed) return;
+            submitting = true;
+            try {
+                if (demo) demoIntroduced++;
+                else repository.confirmIntroduction(session.id, value.id);
+                transitionNext();
+            } catch (RuntimeException error) { failure(error); }
+        };
+        introAdvance = footerButton(last ? "开始答题  →" : "下一个词  →", true, () -> nextAction.run(), 170);
+        introAdvance.setTag("study:intro-next");
+        if (preparing) lockPreparation();
+        else {
+            introAdvance.requestFocus();
+            if (repository.settings().autoSpeak) play(value, false);
+        }
+    }
+
     private VocabularyCatalog.Item item(LearningState.Task task) {
         VocabularyCatalog.Item value = repository.curriculum().get(task.itemId);
         if (value == null) throw new IllegalStateException("课程内容缺失，请家长检查");
@@ -223,19 +263,18 @@ public final class LessonScreen {
             left.addView(sentence, new LinearLayout.LayoutParams(-1, 0, 1));
             fixedText(left, "填入表示「" + value.meaning + "」的词", 22, 17, 74);
         } else if ("CONTEXT".equals(task.type)) {
-            fixedText(left, value.word, 35, 26, 64);
+            addWord(value, 35, 24, 56);
             TextView sentence = fit(highlight(value.example, value.word), 28, 19); sentence.setTag("study:example");
             left.addView(sentence, new LinearLayout.LayoutParams(-1, 0, 1));
             fixedText(left, "这里的意思是？", 22, 19, 44);
         } else {
-            TextView word = fit(value.word, 50, 27); word.setTag("study:word");
-            word.setTypeface(null, android.graphics.Typeface.BOLD); left.addView(word, new LinearLayout.LayoutParams(-1, 0, 1));
+            addWord(value, 50, 26, 78);
             left.addView(new LearningMascotView(context, theme), new LinearLayout.LayoutParams(-1, 0, 1.1f));
             fixedText(left, "选出词义", 22, 19, 40);
         }
         for (int n = 0; n < task.options.length; n++) {
             final int index = n;
-            Button option = theme.button((char) ('A' + n) + "   " + task.options[n], false, () -> answer(task, index, false));
+            Button option = theme.button(optionText(task, n, (char) ('A' + n) + "   "), false, () -> answer(task, index, false));
             option.setTag("study:option:" + n); option.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
             option.setId(View.generateViewId());
             option.setAutoSizeTextTypeUniformWithConfiguration(18, 27, 1, TypedValue.COMPLEX_UNIT_SP);
@@ -251,6 +290,16 @@ public final class LessonScreen {
         if (preparing) lockPreparation();
         else if (!"SENTENCE".equals(task.type) && (repository.settings().autoSpeak || listening)) play(value, listening);
     }
+    private CharSequence optionText(LearningState.Task task, int option, String prefix) {
+        String label = prefix + task.options[option];
+        if (!"LISTEN".equals(task.type) && !"SENTENCE".equals(task.type)) return label;
+        VocabularyCatalog.Item word = repository.curriculum().findWord(item(task).stage, task.options[option]);
+        if (word == null || word.ipa.isEmpty()) return label;
+        SpannableString text = new SpannableString(label + "\n" + word.ipa);
+        text.setSpan(new RelativeSizeSpan(.84f), label.length() + 1, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
     private void lockPreparation() {
         for (Button answer : answers) answer.setEnabled(false);
         for (int n = 0; n < footer.getChildCount(); n++)
@@ -332,7 +381,7 @@ public final class LessonScreen {
             if (correct) {
                 Button selected = answers.get(choice);
                 theme.correctAnswer(selected);
-                selected.setText("✓  " + task.options[choice]); selected.setAlpha(.6f); selected.animate().alpha(1).setDuration(180).start();
+                selected.setText(optionText(task, choice, "✓  ")); selected.setAlpha(.6f); selected.animate().alpha(1).setDuration(180).start();
                 status.setText("答对啦！"); theme.textColor(status, ACCENT); companion.happy();
                 status.setText("答对啦！ · → 下一个");
                 nextAction = this::transitionNext;
@@ -344,7 +393,7 @@ public final class LessonScreen {
                 detail(item(task));
                 for (int n = 0; n < answers.size(); n++) {
                     Button option = answers.get(n);
-                    if (n == task.correct) { theme.correctAnswer(option); option.setText("✓  " + task.options[n]); }
+                    if (n == task.correct) { theme.correctAnswer(option); option.setText(optionText(task, n, "✓  ")); }
                     else option.setAlpha(.32f);
                 }
                 clearFooter(unknown ? "← 重听 · 一起记住它" : "← 重听 · 再记一下");
@@ -374,10 +423,19 @@ public final class LessonScreen {
         body.animate().alpha(0).translationX(-dp(26)).setDuration(140).start();
         later(this::render, 150);
     }
+    private void addWord(VocabularyCatalog.Item value, int max, int min, int height) {
+        TextView word = fit(value.word, max, min);
+        word.setTypeface(null, android.graphics.Typeface.BOLD); word.setTag("study:word");
+        left.addView(word, new LinearLayout.LayoutParams(-1, dp(height)));
+        if (value.ipa.isEmpty()) return;
+        TextView ipa = fit(value.ipa, 23, 16);
+        ipa.setTag("study:ipa"); theme.textColor(ipa, MUTED);
+        left.addView(ipa, new LinearLayout.LayoutParams(-1, dp(40)));
+    }
+
     private void detail(VocabularyCatalog.Item value) {
         left.removeAllViews(); theme.background(left, SURFACE, LINE, 1, 24);
-        TextView word = fit(value.word, 35, 24); word.setTypeface(null, android.graphics.Typeface.BOLD); word.setTag("study:word");
-        left.addView(word, new LinearLayout.LayoutParams(-1, dp(58)));
+        addWord(value, 35, 24, 58);
         TextView meaning = fit(value.meaning, 25, 18); theme.textColor(meaning, ACCENT);
         left.addView(meaning, new LinearLayout.LayoutParams(-1, dp(64)));
         if (value.naturalExample()) {
@@ -387,7 +445,26 @@ public final class LessonScreen {
                 TextView translation = fit(value.translation, 19, 16); theme.textColor(translation, MUTED);
                 left.addView(translation, new LinearLayout.LayoutParams(-1, dp(64)));
             }
-        } else left.addView(new LearningMascotView(context, theme), new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+    }
+
+    private void addCardArtwork(VocabularyCatalog.Item value) {
+        Bitmap bitmap = null;
+        if (!value.illustration.isEmpty()) {
+            try (InputStream image = context.getAssets().open(value.illustration)) {
+                bitmap = BitmapFactory.decodeStream(image);
+            } catch (IOException ignored) { /* The word card can be read without the picture. */ }
+        }
+        if (bitmap == null) {
+            choices.addView(new LearningMascotView(context, theme), new LinearLayout.LayoutParams(-1, 0, 1));
+            return;
+        }
+        ImageView artwork = new ImageView(context);
+        artwork.setTag("study:illustration");
+        artwork.setImageBitmap(bitmap);
+        artwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        choices.addView(artwork, new LinearLayout.LayoutParams(-1, 0, 1));
     }
     private void showGuided(LearningState.Task task) {
         detail(item(task));
@@ -412,7 +489,7 @@ public final class LessonScreen {
     }
     private void showReview() {
         reset(review.stage + " 词卡", 0, 1); detail(review);
-        choices.addView(new LearningMascotView(context, theme), new LinearLayout.LayoutParams(-1, 0, 1));
+        addCardArtwork(review);
         fixedText(choices, review.topic, 23, 18, 54);
         clearFooter(""); addReplay(review, false);
         status.setText("← / 确认 重听"); root.requestFocus();
@@ -451,7 +528,21 @@ public final class LessonScreen {
         if (demoIndex >= 3) { result("体验完成！", null); return; }
         List<VocabularyCatalog.Item> items = repository.curriculum().stage(repository.settings().stage);
         if (items.size() < 3) throw new IllegalStateException("课程尚未准备好");
-        VocabularyCatalog.Item value = items.get(demoIndex);
+        if (demoWords.isEmpty()) {
+            for (String spelling : new String[]{"book", "classroom"}) {
+                VocabularyCatalog.Item sample = repository.curriculum().findWord(items.get(0).stage, spelling);
+                if (sample != null) demoWords.add(sample);
+            }
+            for (VocabularyCatalog.Item candidate : items) {
+                if (demoWords.size() == 2) break;
+                if (!demoWords.contains(candidate)) demoWords.add(candidate);
+            }
+        }
+        if (demoIntroduced < demoWords.size()) {
+            showIntroduction(demoWords.get(demoIntroduced), demoIntroduced + 1 == demoWords.size());
+            return;
+        }
+        VocabularyCatalog.Item value = demoWords.get(demoIndex % demoWords.size());
         LessonPlanner.Question q = LessonPlanner.question(value, items, demoIndex, new Random(43 + demoIndex));
         LearningState.Task task = new LearningState.Task(); task.id = "demo_" + demoIndex; task.itemId = value.id;
         task.type = q.type; task.prompt = q.prompt; task.options = q.options; task.correct = q.correct; task.explanation = q.explanation;
