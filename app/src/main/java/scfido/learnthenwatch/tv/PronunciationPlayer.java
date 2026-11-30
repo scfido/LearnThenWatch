@@ -15,12 +15,19 @@ public final class PronunciationPlayer {
     private MediaPlayer player;
     private long generation;
     public PronunciationPlayer(Context context) { this.context = context; }
-    public void play(String asset, int volume, Result callback) {
+    public void play(String word, String sentence, int volume, Result callback) {
+        playClip(word, volume, success -> {
+            if (sentence == null) callback.done(success);
+            else playClip(sentence, volume, sentenceSuccess -> callback.done(success && sentenceSuccess));
+        });
+    }
+
+    private void playClip(String asset, int volume, Result callback) {
         stop();
         final long token = generation;
         try {
             AudioManager manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-            if (volume <= 0 || (manager != null && (manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+            if (asset == null || volume <= 0 || (manager != null && (manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
                     || manager.isStreamMute(AudioManager.STREAM_MUSIC)))) {
                 new Handler(Looper.getMainLooper()).post(() -> { if (token == generation) callback.done(false); });
                 return;

@@ -181,11 +181,15 @@ public final class LearningTestRunner extends Instrumentation {
         fresh(); ParentSettings s = repo.settings();
         check(s.taskCount == 5 && s.rewardMinutes == 10 && s.dailyLimitMinutes == 60 && s.dailyNewLimit == 5, "default rules");
         check(s.themeMode == ThemeMode.AUTO, "legacy preferences default to automatic appearance");
-        s.themeMode = ThemeMode.DARK; repo.saveSettings(s);
+        check(s.pronunciationAccent == PronunciationAccent.BRITISH, "legacy preferences default to British pronunciation");
+        s.themeMode = ThemeMode.DARK; s.pronunciationAccent = PronunciationAccent.AMERICAN; repo.saveSettings(s);
         repo.closeForTests();
         repo = new LearningRepository(context, fixture(), clock, dbName, prefsName);
         check(repo.settings().themeMode == ThemeMode.DARK, "appearance survives reopening the repository");
-        repo.restoreDefaults(); check(repo.settings().themeMode == ThemeMode.AUTO, "defaults restore automatic appearance");
+        check(repo.settings().pronunciationAccent == PronunciationAccent.AMERICAN, "pronunciation accent survives reopening the repository");
+        repo.restoreDefaults();
+        check(repo.settings().themeMode == ThemeMode.AUTO, "defaults restore automatic appearance");
+        check(repo.settings().pronunciationAccent == PronunciationAccent.BRITISH, "defaults restore British pronunciation");
         for (int night : new int[]{Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES}) {
             Configuration configuration = new Configuration(context.getResources().getConfiguration());
             configuration.uiMode = (configuration.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | night;

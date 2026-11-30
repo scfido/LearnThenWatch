@@ -432,7 +432,8 @@ public final class MainActivity extends Activity {
         setting("parent:new", "每日新词上限", s.dailyNewLimit + " 个", v -> v.dailyNewLimit = cycle(v.dailyNewLimit, new int[]{2, 5, 8, 10, 15}));
         sectionTitle("学习辅助");
         setting("parent:volume", "发音音量", s.volume + "%", v -> v.volume = cycle(v.volume, new int[]{25, 50, 80, 100}));
-        setting("parent:speak", "单词自动发音", s.autoSpeak ? "开启" : "关闭", v -> v.autoSpeak = !v.autoSpeak);
+        setting("parent:accent", "发音风格", s.pronunciationAccent.label, v -> v.pronunciationAccent = v.pronunciationAccent.next());
+        setting("parent:speak", "自动朗读", s.autoSpeak ? "开启" : "关闭", v -> v.autoSpeak = !v.autoSpeak);
         setting("parent:hints", "中文辅助", s.chineseHints ? "开启" : "关闭", v -> v.chineseHints = !v.chineseHints);
         sectionTitle("系统与记录");
         tile("parent:theme", "界面主题", s.themeMode.label, this::changeTheme);

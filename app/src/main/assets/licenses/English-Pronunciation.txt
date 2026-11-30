@@ -1,7 +1,7 @@
 离线词句发音 / Offline pronunciation
 
 MP3 使用 Klein ML 发布的 Klein-TTS X1.5 Pro 在开发机离线合成。
-Isabella 为英式音色，Sarah 为美式音色。电视离线播放 Isabella 单词。
+Isabella 为英式音色，Sarah 为美式音色。电视使用家长所选音色离线朗读单词和例句。
 模型采用 Apache License 2.0。
 模型与许可 https://huggingface.co/klein-ml/Klein-TTS-X1.5-Pro
 

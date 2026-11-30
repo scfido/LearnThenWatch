@@ -32,6 +32,8 @@ import java.util.regex.Pattern;
 
 /** A bounded TV canvas: confirm to answer, left to replay, right to continue, no scrolling. */
 public final class LessonScreen {
+    private enum Playback { WORD, LISTENING, WORD_AND_SENTENCE }
+
     private final Context context;
     private final LearningRepository repository;
     private final TvUiTheme theme;
@@ -141,7 +143,7 @@ public final class LessonScreen {
             if (footer.getChildAt(n) instanceof Button) footer.getChildAt(n).setEnabled(true);
         if (introItem != null) {
             introAdvance.requestFocus();
-            if (repository.settings().autoSpeak) play(introItem, false);
+            if (repository.settings().autoSpeak) play(introItem, Playback.WORD_AND_SENTENCE);
             return;
         }
         if (active == null || answers.isEmpty()) { root.requestFocus(View.FOCUS_DOWN); return; }
@@ -149,7 +151,7 @@ public final class LessonScreen {
         for (Button answer : answers) answer.setEnabled(!listening);
         if (secondary != null) secondary.setEnabled(!listening);
         if (!listening) answers.get(0).requestFocus(); else root.requestFocus();
-        if (!"SENTENCE".equals(active.type) && (repository.settings().autoSpeak || listening)) play(item(active), listening);
+        playQuestionAutomatically(active, item(active));
     }
 
     private int dp(float value) { return TvUiTheme.dp(context, value); }
@@ -220,7 +222,7 @@ public final class LessonScreen {
         introItem = value;
         detail(value);
         addCardArtwork(value);
-        addReplay(value, false);
+        addReplay(value, Playback.WORD_AND_SENTENCE);
         nextAction = () -> {
             if (preparing || transitioning || submitting || paused || closed) return;
             submitting = true;
@@ -235,7 +237,7 @@ public final class LessonScreen {
         if (preparing) lockPreparation();
         else {
             introAdvance.requestFocus();
-            if (repository.settings().autoSpeak) play(value, false);
+            if (repository.settings().autoSpeak) play(value, Playback.WORD_AND_SENTENCE);
         }
     }
 
@@ -281,14 +283,23 @@ public final class LessonScreen {
             LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-1, 0, 1); if (n > 0) slot.topMargin = dp(10);
             choices.addView(option, slot); answers.add(option); option.setEnabled(!listening);
         }
-        if (!"SENTENCE".equals(task.type)) addReplay(value, listening);
+        if (!"SENTENCE".equals(task.type)) addReplay(value, questionPlayback(task));
         secondary = footerButton(task.correction ? "看提示 →" : "不认识 →", false, () -> answer(task, (task.correct + 1) % task.options.length, true), 150);
         secondary.setTag("study:unknown"); secondary.setEnabled(!listening);
         verticalChoices();
         status.setText("← 重听 · → 不认识");
         if (!listening) answers.get(0).requestFocus(); else root.requestFocus();
         if (preparing) lockPreparation();
-        else if (!"SENTENCE".equals(task.type) && (repository.settings().autoSpeak || listening)) play(value, listening);
+        else playQuestionAutomatically(task, value);
+    }
+    private Playback questionPlayback(LearningState.Task task) {
+        if ("LISTEN".equals(task.type)) return Playback.LISTENING;
+        return "CONTEXT".equals(task.type) ? Playback.WORD_AND_SENTENCE : Playback.WORD;
+    }
+    private void playQuestionAutomatically(LearningState.Task task, VocabularyCatalog.Item value) {
+        if ("SENTENCE".equals(task.type)) return;
+        Playback playback = questionPlayback(task);
+        if (playback == Playback.LISTENING || repository.settings().autoSpeak) play(value, playback);
     }
     private CharSequence optionText(LearningState.Task task, int option, String prefix) {
         String label = prefix + task.options[option];
@@ -323,8 +334,8 @@ public final class LessonScreen {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(width), -1); size.leftMargin = dp(10);
         footer.addView(button, size); return button;
     }
-    private void addReplay(VocabularyCatalog.Item value, boolean required) {
-        replayAction = () -> play(value, required);
+    private void addReplay(VocabularyCatalog.Item value, Playback playback) {
+        replayAction = () -> play(value, playback);
         replayButton = footerButton("← 重听", false, () -> replayAction.run(), 150);
         replayButton.setTag("study:replay");
         // The left key invokes this shortcut directly; keep answer navigation on the right-hand action.
@@ -339,12 +350,18 @@ public final class LessonScreen {
         }
         secondary.setNextFocusUpId(answers.get(answers.size() - 1).getId());
     }
-    private void play(VocabularyCatalog.Item value, boolean required) {
+    private void play(VocabularyCatalog.Item value, Playback playback) {
+        if (closed || paused || preparing || transitioning) return;
         final long token = generation;
+        boolean required = playback == Playback.LISTENING;
+        ParentSettings settings = repository.settings();
+        PronunciationCatalog clips = PronunciationCatalog.get(context);
+        String word = clips.word(value, settings.pronunciationAccent);
+        String sentence = playback == Playback.WORD_AND_SENTENCE ? clips.sentence(value, settings.pronunciationAccent) : null;
         if (autoAdvance) handler.removeCallbacks(autoNext);
         if (replayButton != null) replayButton.setText("← 播放中");
         status.setText("♪ … · ← 重听");
-        audio.play(value.audio, repository.settings().volume, success -> {
+        audio.play(word, sentence, settings.volume, success -> {
             if (closed || paused || token != generation) return;
             if (replayButton != null) replayButton.setText(success ? "← 重听" : "← 重试");
             status.setText(success ? (review != null ? "← / 确认 重听" : nextAction != null ? "← 重听 · → 下一个" : "← 重听 · → 不认识") : "发音不可用 · ← 重试");
@@ -375,6 +392,7 @@ public final class LessonScreen {
         for (Button answer : answers) answer.setEnabled(false);
         if (secondary != null) secondary.setEnabled(false);
         try {
+            VocabularyCatalog.Item value = item(task);
             boolean correct = !unknown && choice == task.correct;
             if (demo) demoIndex++;
             else correct = repository.submitAnswer(session.id, task, choice).correct;
@@ -388,16 +406,23 @@ public final class LessonScreen {
                 secondary.setText("下一个 →"); secondary.setEnabled(true);
                 secondary.setOnClickListener(v -> transitionNext());
                 autoAdvance = true;
-                if ("SENTENCE".equals(task.type)) handler.postDelayed(autoNext, 900);
+                if ("SENTENCE".equals(task.type)) {
+                    TextView sentence = left.findViewWithTag("study:example");
+                    sentence.setText(highlight(value.example, value.word));
+                    addReplay(value, Playback.WORD_AND_SENTENCE);
+                    secondary.bringToFront();
+                } else {
+                    replayAction = () -> play(value, Playback.WORD_AND_SENTENCE);
+                }
             } else {
-                detail(item(task));
+                detail(value);
                 for (int n = 0; n < answers.size(); n++) {
                     Button option = answers.get(n);
                     if (n == task.correct) { theme.correctAnswer(option); option.setText(optionText(task, n, "✓  ")); }
                     else option.setAlpha(.32f);
                 }
                 clearFooter(unknown ? "← 重听 · 一起记住它" : "← 重听 · 再记一下");
-                if (!"SENTENCE".equals(task.type)) addReplay(item(task), false);
+                addReplay(value, Playback.WORD_AND_SENTENCE);
                 boolean guided = !demo && task.correction && repository.currentTask(session.id).correctionAttempts >= 2;
                 nextAction = () -> {
                     if (guided) try { repository.confirmGuidedCorrection(session.id, task.id); } catch (RuntimeException e) { failure(e); return; }
@@ -407,8 +432,8 @@ public final class LessonScreen {
                 Button next = footerButton(guided || !task.correction ? "记住了  →" : "再试一次  →", true, () -> nextAction.run(), 162); next.setTag("study:advance"); next.requestFocus();
                 left.setTranslationX(-dp(5)); left.animate().translationX(0).setDuration(170).start();
             }
-            // Replay after every submitted choice; successful answers advance only after playback ends.
-            if (!"SENTENCE".equals(task.type)) play(item(task), false);
+            // Successful answers advance after the word and its example have finished.
+            play(value, Playback.WORD_AND_SENTENCE);
         } catch (RuntimeException error) { failure(error); }
     }
     private void clearFooter(String text) {
@@ -470,7 +495,7 @@ public final class LessonScreen {
         detail(item(task));
         LearningMascotView partner = new LearningMascotView(context, theme); partner.happy(); choices.addView(partner, new LinearLayout.LayoutParams(-1, 0, 1));
         fixedText(choices, "一起记住它", 26, 22, 64);
-        clearFooter(""); if (!"SENTENCE".equals(task.type)) addReplay(item(task), false);
+        clearFooter(""); addReplay(item(task), Playback.WORD_AND_SENTENCE);
         nextAction = () -> {
             if (submitting) return; submitting = true;
             try { repository.confirmGuidedCorrection(session.id, task.id); transitionNext(); } catch (RuntimeException e) { failure(e); }
@@ -491,9 +516,9 @@ public final class LessonScreen {
         reset(review.stage + " 词卡", 0, 1); detail(review);
         addCardArtwork(review);
         fixedText(choices, review.topic, 23, 18, 54);
-        clearFooter(""); addReplay(review, false);
+        clearFooter(""); addReplay(review, Playback.WORD_AND_SENTENCE);
         status.setText("← / 确认 重听"); root.requestFocus();
-        if (repository.settings().autoSpeak) play(review, false);
+        if (repository.settings().autoSpeak) play(review, Playback.WORD_AND_SENTENCE);
     }
     private void result(String title, LearningState.Snapshot state) {
         preparing = false;

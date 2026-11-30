@@ -55,7 +55,7 @@ final class RemoteNavigationChecks {
         activity = (MainActivity) instrument.startActivitySync(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         settle(250); checkPage("home"); checkFocus("home:learn"); noReturnButtons(); save("home");
         if (appearanceOnly) {
-            menu("parent"); unlock(); checkAppearanceSettings();
+            menu("parent"); unlock(); checkPronunciationSettings(); checkAppearanceSettings();
             key(KeyEvent.KEYCODE_BACK); checkPage("home"); save("home-dark");
             menu("parent"); checkPage("pin"); save("pin-dark");
             return;
@@ -106,7 +106,7 @@ final class RemoteNavigationChecks {
         Task mainTask = repository.currentTask(repository.currentSession().id);
         for (int n = 2; n > mainTask.correct; n--) key(KeyEvent.KEYCODE_DPAD_UP);
         key(KeyEvent.KEYCODE_DPAD_CENTER);
-        long replayDeadline = SystemClock.uptimeMillis() + 8000;
+        long replayDeadline = SystemClock.uptimeMillis() + 15000;
         while (((Task) field(field(activity, "study"), "active")).id.equals(mainTask.id)
                 && SystemClock.uptimeMillis() < replayDeadline) settle(50);
         Task listening = repository.currentTask(repository.currentSession().id);
@@ -151,6 +151,7 @@ final class RemoteNavigationChecks {
         checkPage("parent"); checkFocus("parent:unit"); check(repository.settings().currentUnit == 1, "unit selection returns to setting and applies chosen unit");
         key(KeyEvent.KEYCODE_DPAD_CENTER); key(KeyEvent.KEYCODE_BACK); checkPage("parent"); checkFocus("parent:unit");
 
+        checkPronunciationSettings();
         checkAppearanceSettings();
 
         seek("parent:monitor", KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("monitor");
@@ -197,6 +198,14 @@ final class RemoteNavigationChecks {
         key(KeyEvent.KEYCODE_BACK); checkPage("pin"); // The actual parent destination is protected after backgrounding.
         key(KeyEvent.KEYCODE_BACK); checkPage("home");
         key(KeyEvent.KEYCODE_BACK); check(activity.isFinishing(), "back from the root exits without a navigation loop");
+    }
+    private void checkPronunciationSettings() {
+        seek("parent:accent", KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("parent"); checkFocus("parent:accent");
+        check(repository.settings().pronunciationAccent == PronunciationAccent.AMERICAN, "remote selects American pronunciation");
+        save("parent-american");
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkFocus("parent:accent");
+        check(repository.settings().pronunciationAccent == PronunciationAccent.BRITISH, "remote selects British pronunciation");
     }
     private void checkAppearanceSettings() {
         seek("parent:theme", KeyEvent.KEYCODE_DPAD_DOWN);

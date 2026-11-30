@@ -35,9 +35,8 @@ is not included. No Tatoeba audio recordings are used.
 
 Offline pronunciation
 The MP3s were synthesized on a development machine with Klein-TTS X1.5 Pro.
-The app plays Isabella British English word recordings offline. The course
-also includes British and American sentence recordings and Sarah American
-English word recordings. Model details are in English-Pronunciation.txt.
+The app plays offline word and sentence recordings in Isabella British English
+or Sarah American English. Model details are in English-Pronunciation.txt.
 
 Review status
 All records, source references, and audio files receive automated integrity

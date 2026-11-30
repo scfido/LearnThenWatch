@@ -75,6 +75,7 @@ public final class LearningRepository {
         s.stage = prefs.getString("stage", "KET"); s.autoSpeak = prefs.getBoolean("autoSpeak", true);
         s.chineseHints = prefs.getBoolean("chineseHints", true);
         s.themeMode = ThemeMode.fromStored(prefs.getString("themeMode", "auto"));
+        s.pronunciationAccent = PronunciationAccent.fromStored(prefs.getString("pronunciationAccent", null));
         return s;
     }
 
@@ -86,7 +87,8 @@ public final class LearningRepository {
                 .putInt("dailyLimitMinutes", s.dailyLimitMinutes).putInt("dailyNewLimit", s.dailyNewLimit)
                 .putInt("currentUnit", s.currentUnit).putInt("volume", s.volume).putString("stage", s.stage)
                 .putBoolean("autoSpeak", s.autoSpeak).putBoolean("chineseHints", s.chineseHints)
-                .putString("themeMode", s.themeMode.storedValue);
+                .putString("themeMode", s.themeMode.storedValue)
+                .putString("pronunciationAccent", s.pronunciationAccent.storedValue);
         if (resetPause) editor.remove(VIEWING_PAUSED_UNTIL);
         if (!editor.commit()) throw new IllegalStateException("配置保存失败");
         snapshot(); // A lower daily limit clips the wallet immediately.

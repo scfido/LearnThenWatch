@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
@@ -134,7 +135,10 @@ final class LessonLayoutChecks {
         checkVolumeFeedback(); // Also exercise a newly rendered page after the first indicator was removed.
         spoken = audioGeneration();
         click("study:option:" + third.correct);
-        check(audioGeneration() == spoken + 1, "sentence submission stops audio without starting pronunciation");
+        check(audioGeneration() > spoken + 1, "sentence submission starts pronunciation");
+        check(find("study:replay") != null
+                        && ((TextView) find("study:example")).getText().toString().equals(repository.curriculum().get(third.itemId).example),
+                "sentence feedback shows the complete example and offers replay");
         right(); settle(280);
         Task correction = repository.currentTask(session.id);
         check(correction.correction, "main tasks flow directly into corrections");
@@ -199,9 +203,25 @@ final class LessonLayoutChecks {
         click("study:unknown"); click("study:advance"); settle(220);
         check(repository.snapshot().balanceMs == balance && repository.snapshot().learnedCount == learned
                 && repository.history().get(0).newCount == newCount, "demo introductions and answers remain read-only");
-        attach(create(false, real.findWord("KET", "book")), 960, 540);
+        VocabularyCatalog.Item book = real.findWord("KET", "book");
+        checkPronunciationAssets(book);
+        attach(create(false, book), 960, 540);
         check(find("study:illustration") != null, "a reviewed image loads from the installed offline assets");
         validate(); save("illustrated-wordcard");
+    }
+    private void checkPronunciationAssets(VocabularyCatalog.Item item) throws Exception {
+        PronunciationCatalog clips = PronunciationCatalog.get(context);
+        for (PronunciationAccent accent : PronunciationAccent.values()) {
+            String directory = "audio/" + accent.storedValue;
+            String word = clips.word(item, accent);
+            String sentence = clips.sentence(item, accent);
+            check(word != null && word.startsWith(directory + "/words/"), "word follows the selected accent");
+            check(sentence != null && sentence.startsWith(directory + "/sentences/"), "example follows the selected accent");
+            try (AssetFileDescriptor wordFile = context.getAssets().openFd(word);
+                 AssetFileDescriptor sentenceFile = context.getAssets().openFd(sentence)) {
+                check(wordFile.getLength() > 0 && sentenceFile.getLength() > 0, "both clips are playable directly from the APK");
+            }
+        }
     }
     private void checkPreparation() throws Exception {
         ParentSettings settings = repository.settings(); settings.autoSpeak = true; repository.saveSettings(settings);
