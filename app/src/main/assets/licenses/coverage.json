@@ -44,16 +44,19 @@
   },
   "pronunciation": {
     "accent": "en-GB",
-    "model": "en_GB-cori-medium",
-    "model_revision": "v1.0.0",
-    "model_sha256": "1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d",
-    "piper": "1.8.0",
+    "model": "klein-ml/Klein-TTS-X1.5-Pro",
+    "model_sha256": "bbc88a4f1e83dfa43b10e15757a9478a37fc2e8b9ea53c7c57ab264f8c2ec353",
     "ipa_items": 4815,
-    "atlas_ipa_words": 93
+    "atlas_ipa_words": 93,
+    "voices": {
+      "en-gb": "Isabella",
+      "en-us": "Sarah"
+    }
   },
   "illustrations": {
     "source_revision": "c7bc4eef9fd93a09e84be584044ec441bac0b47b",
     "items": 76,
     "files": 54
-  }
+  },
+  "sentence_audio_files_expected": 1700
 }

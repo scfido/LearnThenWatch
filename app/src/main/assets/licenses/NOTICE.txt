@@ -33,10 +33,11 @@ traditional to simplified Chinese with OpenCC. The source download mirror and
 SHA-256 hashes are recorded in coverage.json. The original source's full corpus
 is not included. No Tatoeba audio recordings are used.
 
-Offline British pronunciation
-The bundled MP3s were synthesized on a development machine with Piper and the
-Cori British English voice model. The app plays the MP3s offline. Model details
-and the publisher's public-domain notice are in English-Pronunciation.txt.
+Offline pronunciation
+The MP3s were synthesized on a development machine with Klein-TTS X1.5 Pro.
+The app plays Isabella British English word recordings offline. The course
+also includes British and American sentence recordings and Sarah American
+English word recordings. Model details are in English-Pronunciation.txt.
 
 Review status
 All records, source references, and audio files receive automated integrity

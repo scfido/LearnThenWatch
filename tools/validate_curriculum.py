@@ -27,7 +27,12 @@ def main():
     args = parser.parse_args()
     rows = table(ASSETS / "curriculum.tsv")
     assert rows and {r["stage"] for r in rows} == {"KET", "PET"}
-    ids, audio, natural, illustrated = set(), set(), set(), {}
+    index = json.loads((ASSETS / "audio/pronunciations.json").read_text(encoding="utf8"))
+    voices = {"en-gb": "Isabella", "en-us": "Sarah"}
+    assert index["voices"] == voices
+    pronunciation_items = index["items"]
+    ids, natural, illustrated = set(), set(), {}
+    audio = {accent: {"word": set(), "sentence": set()} for accent in voices}
     for row in rows:
         assert len(row) == 10 and None not in row, row
         assert all((value or field == "illustration") and "\n" not in value and "\t" not in value
@@ -37,12 +42,21 @@ def main():
         assert row["id"] not in ids and re.fullmatch("[a-z0-9_]+", row["id"]), row
         ids.add(row["id"])
         assert re.search(r"[\u4e00-\u9fff]", row["meaning"]), row
-        assert row["audio"].startswith("audio/") and ".." not in row["audio"], row
-        path = ASSETS / row["audio"]
-        assert path.is_file() and path.stat().st_size > 500, row["audio"]
-        data = path.read_bytes()
-        assert data[:3] == b"ID3" or data[:2] in (b"\xff\xf3", b"\xff\xfb", b"\xff\xf2", b"\xff\xfa"), row["audio"]
-        audio.add(path)
+        assert re.fullmatch(r"audio/en-gb/words/[a-f0-9]{16}(?:-[a-z0-9_]+)?\.mp3", row["audio"]), row
+        item_audio = pronunciation_items[row["id"]]
+        assert set(item_audio) == set(voices), row["id"]
+        assert item_audio["en-gb"]["word"] == row["audio"], row["id"]
+        word_name = Path(row["audio"]).name
+        sentence_hash = hashlib.sha256(row["example"].encode()).hexdigest()[:16]
+        for accent, clips in item_audio.items():
+            assert set(clips) == {"word", "sentence"}, row["id"]
+            assert clips["word"] == f"audio/{accent}/words/{word_name}", row["id"]
+            audio[accent]["word"].add(ASSETS / clips["word"])
+            if row["example"].startswith("Meaning: "):
+                assert clips["sentence"] is None, row["id"]
+            else:
+                assert clips["sentence"] == f"audio/{accent}/sentences/{sentence_hash}.mp3", row["id"]
+                audio[accent]["sentence"].add(ASSETS / clips["sentence"])
         if row["illustration"]:
             assert re.fullmatch(r"illustrations/[a-zA-Z0-9_-]+\.webp", row["illustration"]), row
             image = ASSETS / row["illustration"]
@@ -55,6 +69,13 @@ def main():
         else:
             assert re.search(r"(?<![A-Za-z])" + re.escape(row["word"]) + r"(?![A-Za-z])", row["example"], re.I), row
             natural.add(row["id"])
+    assert set(pronunciation_items) == ids, "Pronunciation mappings must match the course IDs"
+    media = {path for groups in audio.values() for files in groups.values() for path in files}
+    for path in media:
+        assert path.is_file() and path.stat().st_size > 500, path
+        with path.open("rb") as clip:
+            header = clip.read(3)
+        assert header == b"ID3" or header[:2] in (b"\xff\xf3", b"\xff\xfb", b"\xff\xf2", b"\xff\xfa"), path
     mapping = table(ASSETS / "licenses/reference-coverage.tsv")
     assert all(r["item_id"] in ids for r in mapping), "Source mapping has absent targets"
     missing = table(ASSETS / "licenses/uncovered.tsv")
@@ -69,9 +90,14 @@ def main():
         assert sum(r["stage"] == stage for r in rows) == report["course_items"][stage]
         assert sum(r["stage"] == stage for r in mapping) == report["reference_headwords"][stage]
         assert sum(r["stage"] == stage and r["id"] in natural for r in rows) == report["natural_examples"][stage]
-    assert len(audio) == report["audio_files_expected"]
+    for groups in audio.values():
+        assert len(groups["word"]) == report["audio_files_expected"]
+        assert len(groups["sentence"]) == report["sentence_audio_files_expected"]
     pictures = {asset for asset, _ in illustrated.values()}
-    assert report["pronunciation"]["accent"] == "en-GB" and report["pronunciation"]["ipa_items"] == len(rows)
+    pronunciation = report["pronunciation"]
+    assert pronunciation["accent"] == "en-GB" and pronunciation["ipa_items"] == len(rows)
+    assert pronunciation["voices"] == voices and pronunciation["model"] == "klein-ml/Klein-TTS-X1.5-Pro"
+    assert re.fullmatch(r"[a-f0-9]{64}", pronunciation["model_sha256"])
     assert report["illustrations"]["items"] == len(illustrated) and report["illustrations"]["files"] == len(pictures)
     assert all(r["source"].startswith("https://github.com/designfuchen/word-atlas/blob/"
                                      + report["illustrations"]["source_revision"] + "/public/atlas/img/")
@@ -81,13 +107,14 @@ def main():
         import imageio_ffmpeg
         executable = imageio_ffmpeg.get_ffmpeg_exe()
         def decode(path):
-            subprocess.run([executable, "-v", "error", "-i", str(path), "-f", "null", "-"], check=True, capture_output=True)
+            subprocess.run([executable, "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"], check=True, capture_output=True)
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            for count, _ in enumerate(pool.map(decode, sorted(audio)), 1):
+            for count, _ in enumerate(pool.map(decode, sorted(media)), 1):
                 if count % 500 == 0:
-                    print(f"Decoded {count} / {len(audio)}", flush=True)
+                    print(f"Decoded {count} / {len(media)}", flush=True)
     print(f"PASS: {len(rows)} course items with IPA, {len(mapping)} source mappings, {len(natural)} natural examples, "
-          f"{len(audio)} offline British MP3s, {len(pictures)} illustrations for {len(illustrated)} entries", flush=True)
+          f"{len(media)} British and American word/sentence MP3s, "
+          f"{len(pictures)} illustrations for {len(illustrated)} entries", flush=True)
 
 
 if __name__ == "__main__":

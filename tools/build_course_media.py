@@ -101,7 +101,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--atlas", type=Path, required=True)
     parser.add_argument("--voice-dir", type=Path, default=ROOT / "build/content-voice")
-    parser.add_argument("--curriculum", type=Path, default=ASSETS / "curriculum.tsv")
+    parser.add_argument("--curriculum", type=Path, default=ROOT / "build/content-source/curriculum-base.tsv")
     args = parser.parse_args()
 
     from piper import PiperVoice, SynthesisConfig
@@ -152,6 +152,8 @@ def main():
         row["ipa"], phonemes = media[word]
         # A raw course can share an audio file for differently capitalized words.
         original = row["audio"]
+        if not re.fullmatch(r"audio/[a-f0-9]{16}\.mp3", original):
+            raise ValueError("Use the base curriculum from generate_curriculum.py")
         by_pronunciation = names.setdefault(original, {})
         if phonemes not in by_pronunciation:
             by_pronunciation[phonemes] = original if not by_pronunciation else original.removesuffix(".mp3") + "-" + row["id"] + ".mp3"

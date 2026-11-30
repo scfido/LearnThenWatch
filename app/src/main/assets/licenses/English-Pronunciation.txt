@@ -1,9 +1,9 @@
-离线英式朗读 / Offline British pronunciation
+离线词句发音 / Offline pronunciation
 
-使用 Piper 在开发机离线生成 MP3。电视播放 APK 中的音频。
-语音模型 en_GB-cori-medium，版本 v1.0.0，由 Bryce Beattie 发布为公有领域。
-模型说明 https://huggingface.co/rhasspy/piper-voices/blob/v1.0.0/en/en_GB/cori/medium/MODEL_CARD
-作者与许可 https://brycebeattie.com/files/tts/
+MP3 使用 Klein ML 发布的 Klein-TTS X1.5 Pro 在开发机离线合成。
+Isabella 为英式音色，Sarah 为美式音色。电视离线播放 Isabella 单词。
+模型采用 Apache License 2.0。
+模型与许可 https://huggingface.co/klein-ml/Klein-TTS-X1.5-Pro
 
 英式音标依据 eSpeak NG 英式发音及词典候选整理。
 使用 ECDICT 音标数据的条目遵循随包附带的 ECDICT MIT 许可。

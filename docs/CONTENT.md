@@ -24,18 +24,21 @@ PET 包含与 KET 重合的基础词，表中按阶段分别统计。变体和�
 
 全量词条附英式 IPA。选用新版人教七年级上册中常见的英式发音与标音习惯，例如 `class /klɑːs/`。以 eSpeak NG 英式发音为基础，参考 ECDICT 和词光音标，按本课词义修订多音词、缩写和短语。 [人教版教材](https://basic.smartedu.cn/tchMaterial/detail?catalogType=tchMaterial&contentId=33f98190-ed21-f303-9657-d29d792f27a9&contentType=assets_document&subCatalog=dzjc)
 
-3,187 份去重后的词和短语发音使用 Piper 和 Bryce Beattie 发布的 Cori 英式语音模型在开发机合成。电视直接播放安装包里的 MP3。音频进行文件完整性与解码检查，缩写、多音词及英美差异为重点核对项。 [Cori 模型与授权](https://brycebeattie.com/files/tts/)
+英式 Isabella 和美式 Sarah 各有 3,187 个去重后的词及短语 MP3、1,700 个去重后的自然例句 MP3，均由 Klein-TTS X1.5 Pro 离线合成。英式单词按课程 IPA 合成，电视通过课程表的 `audio` 列播放 Isabella 单词。 [Klein-TTS 模型与授权](https://huggingface.co/klein-ml/Klein-TTS-X1.5-Pro)
+
+`assets/audio/pronunciations.json` 按课程 ID 记录两种口音的 `word` 和 `sentence` 路径，路径相对 `assets`。文件按 `audio/en-gb`、`audio/en-us` 分组，各有 `words`、`sentences` 子目录。词义卡的 `sentence` 为 `null`。
 
 首批 54 幅插画从词光原图中按本课词义筛选，随安装包离线提供。「课程与内容来源」列出词光署名。 [插画来源记录](../app/src/main/assets/licenses/illustration-attribution.tsv) · [词光 CC BY 4.0 授权](https://github.com/designfuchen/word-atlas/blob/c7bc4eef9fd93a09e84be584044ec441bac0b47b/CONTENT_LICENSE.md)
 
 ## 复现与检查
 
-内容生成使用 Python 与 `tools/requirements-content.txt` 中的可选依赖。源文件存入被忽略的 `build/content-source`，源 URL 与 SHA-256 保存在 `coverage.json`。从 [Cori v1.0.0 模型目录](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/cori/medium) 将 ONNX 模型和对应 JSON 配置放入 `build/content-voice`。使用词光仓库的 `c7bc4eef9fd93a09e84be584044ec441bac0b47b` 提交。
+完整重建课程表和插画使用 Python 与 `tools/requirements-content.txt` 中的可选依赖。源文件存入被忽略的 `build/content-source`，源 URL 与 SHA-256 保存在 `coverage.json`。课程表准备工具仍用原 Cori 流程生成 IPA 和中间音频，需将 [Cori v1.0.0 模型](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/cori/medium) 的 ONNX 文件和 JSON 配置放入 `build/content-voice`，并使用词光仓库的 `c7bc4eef9fd93a09e84be584044ec441bac0b47b` 提交。随后运行 Klein-TTS 批量命令替换中间音频。仅重建发音时，直接执行批量命令即可。
 
 ```powershell
 pip install -r tools/requirements-content.txt
 python tools/generate_curriculum.py --download
 python tools/build_course_media.py --atlas D:/Sources/word-atlas --curriculum build/content-source/curriculum-base.tsv
+pnpm --dir ../LearnThenWatch-TTS course:audio
 python tools/validate_curriculum.py --decode-audio
 ```
 
