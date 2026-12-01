@@ -1,9 +1,7 @@
 离线词句发音 / Offline pronunciation
 
-MP3 使用 Klein ML 发布的 Klein-TTS X1.5 Pro 在开发机离线合成。
-Isabella 为英式音色，Sarah 为美式音色。电视使用家长所选音色离线朗读单词和例句。
-模型采用 Apache License 2.0。
-模型与许可 https://huggingface.co/klein-ml/Klein-TTS-X1.5-Pro
+MP3 由火山引擎豆包 TTS 3.0 合成。电视使用家长所选口音离线朗读单词和例句。
+英式和美式音色 ID 记录在 audio/pronunciations.json 和 licenses/coverage.json 中。
 
 英式音标依据 eSpeak NG 英式发音及词典候选整理。
 使用 ECDICT 音标数据的条目遵循随包附带的 ECDICT MIT 许可。

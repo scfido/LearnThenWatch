@@ -28,8 +28,9 @@ def main():
     rows = table(ASSETS / "curriculum.tsv")
     assert rows and {r["stage"] for r in rows} == {"KET", "PET"}
     index = json.loads((ASSETS / "audio/pronunciations.json").read_text(encoding="utf8"))
-    voices = {"en-gb": "Isabella", "en-us": "Sarah"}
-    assert index["voices"] == voices
+    voices = index["voices"]
+    assert set(voices) == {"en-gb", "en-us"}
+    assert all(isinstance(voice, str) and voice.strip() for voice in voices.values())
     pronunciation_items = index["items"]
     ids, natural, illustrated = set(), set(), {}
     audio = {accent: {"word": set(), "sentence": set()} for accent in voices}
@@ -96,8 +97,7 @@ def main():
     pictures = {asset for asset, _ in illustrated.values()}
     pronunciation = report["pronunciation"]
     assert pronunciation["accent"] == "en-GB" and pronunciation["ipa_items"] == len(rows)
-    assert pronunciation["voices"] == voices and pronunciation["model"] == "klein-ml/Klein-TTS-X1.5-Pro"
-    assert re.fullmatch(r"[a-f0-9]{64}", pronunciation["model_sha256"])
+    assert pronunciation["voices"] == voices and pronunciation["model"] == "doubao-seed-tts-3-0"
     assert report["illustrations"]["items"] == len(illustrated) and report["illustrations"]["files"] == len(pictures)
     assert all(r["source"].startswith("https://github.com/designfuchen/word-atlas/blob/"
                                      + report["illustrations"]["source_revision"] + "/public/atlas/img/")

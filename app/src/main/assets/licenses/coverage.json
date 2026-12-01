@@ -44,13 +44,12 @@
   },
   "pronunciation": {
     "accent": "en-GB",
-    "model": "klein-ml/Klein-TTS-X1.5-Pro",
-    "model_sha256": "bbc88a4f1e83dfa43b10e15757a9478a37fc2e8b9ea53c7c57ab264f8c2ec353",
+    "model": "doubao-seed-tts-3-0",
     "ipa_items": 4815,
     "atlas_ipa_words": 93,
     "voices": {
-      "en-gb": "Isabella",
-      "en-us": "Sarah"
+      "en-gb": "multi_male_benukaudiobook_v3_uranus_bigtts",
+      "en-us": "multi_male_tom_hiddleston_p1_v3_uranus_bigtts"
     }
   },
   "illustrations": {

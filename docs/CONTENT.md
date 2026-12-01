@@ -24,7 +24,7 @@ PET 包含与 KET 重合的基础词，表中按阶段分别统计。变体和�
 
 全量词条附英式 IPA。选用新版人教七年级上册中常见的英式发音与标音习惯，例如 `class /klɑːs/`。以 eSpeak NG 英式发音为基础，参考 ECDICT 和词光音标，按本课词义修订多音词、缩写和短语。 [人教版教材](https://basic.smartedu.cn/tchMaterial/detail?catalogType=tchMaterial&contentId=33f98190-ed21-f303-9657-d29d792f27a9&contentType=assets_document&subCatalog=dzjc)
 
-英式 Isabella 和美式 Sarah 各有 3,187 个去重后的词及短语 MP3、1,700 个去重后的自然例句 MP3，均由 Klein-TTS X1.5 Pro 离线合成。英式单词按课程 IPA 合成。家长可切换朗读口音，课程显示的音标仍为英式。 [Klein-TTS 模型与授权](https://huggingface.co/klein-ml/Klein-TTS-X1.5-Pro)
+英式和美式各有 3,187 个去重后的词及短语 MP3、1,700 个去重后的自然例句 MP3。豆包 TTS 3.0 按原文和口音语言代码合成，音频随应用离线播放。家长可切换朗读口音，课程显示的音标仍为英式。
 
 `assets/audio/pronunciations.json` 按课程 ID 记录两种口音的 `word` 和 `sentence` 路径。应用按家长所选口音从索引读取相对于 `assets` 的播放路径。文件按 `audio/en-gb`、`audio/en-us` 分组，各有 `words`、`sentences` 子目录。词义卡的 `sentence` 为 `null`。
 
@@ -32,13 +32,14 @@ PET 包含与 KET 重合的基础词，表中按阶段分别统计。变体和�
 
 ## 复现与检查
 
-完整重建课程表和插画使用 Python 与 `tools/requirements-content.txt` 中的可选依赖。源文件存入被忽略的 `build/content-source`，源 URL 与 SHA-256 保存在 `coverage.json`。课程表准备工具仍用原 Cori 流程生成 IPA 和中间音频，需将 [Cori v1.0.0 模型](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/cori/medium) 的 ONNX 文件和 JSON 配置放入 `build/content-voice`，并使用词光仓库的 `c7bc4eef9fd93a09e84be584044ec441bac0b47b` 提交。随后运行 Klein-TTS 批量命令替换中间音频。仅重建发音时，直接执行批量命令即可。
+完整重建课程表和插画使用 Python 与 `tools/requirements-content.txt` 中的可选依赖。源文件存入被忽略的 `build/content-source`，源 URL 与 SHA-256 保存在 `coverage.json`。课程表准备工具仍用原 Cori 流程生成 IPA 和中间音频，需将 [Cori v1.0.0 模型](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/cori/medium) 的 ONNX 文件和 JSON 配置放入 `build/content-voice`，并使用词光仓库的 `c7bc4eef9fd93a09e84be584044ec441bac0b47b` 提交。随后用豆包批量命令生成并复制最终音频。仅重建发音时，可直接运行下面两条 pnpm 命令。合成需要在 LearnThenWatch-TTS 项目的 `.env` 中配置豆包凭据。
 
 ```powershell
 pip install -r tools/requirements-content.txt
 python tools/generate_curriculum.py --download
 python tools/build_course_media.py --atlas D:/Sources/word-atlas --curriculum build/content-source/curriculum-base.tsv
-pnpm --dir ../LearnThenWatch-TTS course:audio
+pnpm --dir ../LearnThenWatch-TTS tts course --model doubao-seed-tts-3-0 --all
+pnpm --dir ../LearnThenWatch-TTS tts course --model doubao-seed-tts-3-0 --publish-only
 python tools/validate_curriculum.py --decode-audio
 ```
 

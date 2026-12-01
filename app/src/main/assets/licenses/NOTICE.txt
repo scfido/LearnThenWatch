@@ -34,9 +34,9 @@ SHA-256 hashes are recorded in coverage.json. The original source's full corpus
 is not included. No Tatoeba audio recordings are used.
 
 Offline pronunciation
-The MP3s were synthesized on a development machine with Klein-TTS X1.5 Pro.
-The app plays offline word and sentence recordings in Isabella British English
-or Sarah American English. Model details are in English-Pronunciation.txt.
+The MP3s were synthesized with Volcengine Doubao TTS 3.0. The app plays
+offline word and sentence recordings in British or American English. Model
+details are in English-Pronunciation.txt.
 
 Review status
 All records, source references, and audio files receive automated integrity
