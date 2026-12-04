@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "model": "flux2-klein-4b",
+  "model_revision": "e7b7dc27f91deacad38e78976d1f2b499d76a294",
+  "quantization": 8,
+  "steps": 4,
+  "seed": 42,
+  "width": 512,
+  "height": 512,
+  "webp_quality": 88,
+  "prompt_suffix": "Hand-painted vintage Mediterranean picture-book illustration. Matte opaque gouache on warm ivory paper, visible fine paper grain, dry-brush pigment and layered irregular color blocks with softly broken edges. Use sun-warmed terracotta, ochre, muted olive, dusty sea blue and deep ink navy. Warm afternoon light and broad painted shadow shapes. For a vocabulary card, keep the specified subject large with a clear silhouette, and use a quiet warm ivory background with sparse context. No text, letters, numbers, logos, borders or watermarks."
+}

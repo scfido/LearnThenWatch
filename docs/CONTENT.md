@@ -30,6 +30,8 @@ PET 包含与 KET 重合的基础词，表中按阶段分别统计。变体和�
 
 首批 54 幅插画从词光原图中按本课词义筛选，随安装包离线提供。「课程与内容来源」列出词光署名。 [插画来源记录](../app/src/main/assets/licenses/illustration-attribution.tsv) · [词光 CC BY 4.0 授权](https://github.com/designfuchen/word-atlas/blob/c7bc4eef9fd93a09e84be584044ec441bac0b47b/CONTENT_LICENSE.md)
 
+课程生成配图的清单格式、出图要求、增量规则和发布路径见[课程配图任务规范](COURSE-ILLUSTRATIONS.md)。
+
 ## 复现与检查
 
 完整重建课程表和插画使用 Python 与 `tools/requirements-content.txt` 中的可选依赖。源文件存入被忽略的 `build/content-source`，源 URL 与 SHA-256 保存在 `coverage.json`。课程表准备工具仍用原 Cori 流程生成 IPA 和中间音频，需将 [Cori v1.0.0 模型](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_GB/cori/medium) 的 ONNX 文件和 JSON 配置放入 `build/content-voice`，并使用词光仓库的 `c7bc4eef9fd93a09e84be584044ec441bac0b47b` 提交。随后用豆包批量命令生成并复制最终音频。仅重建发音时，可直接运行下面两条 pnpm 命令。合成需要在 LearnThenWatch-TTS 项目的 `.env` 中配置豆包凭据。

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import wave
 
+from course_illustrations import GENERATED, course_illustrations
 from encode_pronunciation import encode_wav
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +125,7 @@ def main():
     words = {row["word"] for row in rows}
     dictionary = {row["word"]: row["phonetic"] for row in read_table(ecdict_file, ",") if row["word"] in words}
     approved = {row["item_id"]: row for row in read_table(ROOT / "tools/illustrations.tsv")}
+    decisions, generated = course_illustrations(ROOT, ASSETS, rows)
     overrides = {row["word"]: row for row in read_table(ROOT / "tools/pronunciation_overrides.tsv")}
     if overrides.keys() - words:
         raise ValueError("Pronunciation overrides must reference current words")
@@ -161,7 +163,11 @@ def main():
         jobs[row["audio"]] = phonemes
         row["illustration"] = ""
         approval = approved.get(row["id"])
-        if approval is not None:
+        generated_source = generated.get(row["id"])
+        if generated_source:
+            row["illustration"] = generated_source["asset"]
+            attribution.append(generated_source)
+        elif approval is not None and decisions.get(row["id"], {}).get("action") != "skip":
             if approval["word"] != word or approval["meaning"] != row["meaning"] or approval["atlas_id"] != entry.get("id"):
                 raise ValueError(f"Recheck the illustration for {row['id']}")
             image = f"{entry['id']}.webp"
@@ -198,7 +204,7 @@ def main():
         output = ASSETS / relative
         output.parent.mkdir(exist_ok=True)
         shutil.copyfile(source, output)
-    for relative in sorted({row["asset"] for row in attribution}):
+    for relative in sorted({row["asset"] for row in attribution if not GENERATED.fullmatch(row["asset"])}):
         output = ASSETS / relative
         output.parent.mkdir(exist_ok=True)
         shutil.copyfile(args.atlas / "public/atlas/img" / output.name, output)

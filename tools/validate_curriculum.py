@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from course_illustrations import GENERATED, course_illustrations
+
 APP = Path(__file__).resolve().parents[1]
 ASSETS = APP / "app/src/main/assets"
 
@@ -59,7 +61,8 @@ def main():
                 assert clips["sentence"] == f"audio/{accent}/sentences/{sentence_hash}.mp3", row["id"]
                 audio[accent]["sentence"].add(ASSETS / clips["sentence"])
         if row["illustration"]:
-            assert re.fullmatch(r"illustrations/[a-zA-Z0-9_-]+\.webp", row["illustration"]), row
+            assert (re.fullmatch(r"illustrations/[a-zA-Z0-9_-]+\.webp", row["illustration"])
+                    or GENERATED.fullmatch(row["illustration"])), row
             image = ASSETS / row["illustration"]
             data = image.read_bytes()
             assert data[:4] == b"RIFF" and data[8:12] == b"WEBP", row
@@ -86,6 +89,10 @@ def main():
     illustration_sources = table(ASSETS / "licenses/illustration-attribution.tsv")
     assert len(illustration_sources) == len(illustrated), "Illustrations need per-item attribution"
     assert {r["item_id"]: (r["asset"], r["sha256"]) for r in illustration_sources} == illustrated
+    _, generated = course_illustrations(APP, ASSETS, rows)
+    assert {r["item_id"]: r for r in illustration_sources if GENERATED.fullmatch(r["asset"])} == generated, (
+        "Generated illustration mappings must match course approvals"
+    )
     report = json.loads((ASSETS / "licenses/coverage.json").read_text(encoding="utf8"))
     for stage in ("KET", "PET"):
         assert sum(r["stage"] == stage for r in rows) == report["course_items"][stage]
@@ -101,7 +108,8 @@ def main():
     assert report["illustrations"]["items"] == len(illustrated) and report["illustrations"]["files"] == len(pictures)
     assert all(r["source"].startswith("https://github.com/designfuchen/word-atlas/blob/"
                                      + report["illustrations"]["source_revision"] + "/public/atlas/img/")
-               and r["source"].endswith("/" + Path(r["asset"]).name) for r in illustration_sources)
+               and r["source"].endswith("/" + Path(r["asset"]).name)
+               for r in illustration_sources if not GENERATED.fullmatch(r["asset"]))
     assert (ASSETS / "licenses/Word-Atlas-CC-BY-4.0.txt").is_file()
     if args.decode_audio:
         import imageio_ffmpeg
