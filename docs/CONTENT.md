@@ -28,7 +28,9 @@ PET 包含与 KET 重合的基础词，表中按阶段分别统计。变体和�
 
 `assets/audio/pronunciations.json` 按课程 ID 记录两种口音的 `word` 和 `sentence` 路径。应用按家长所选口音从索引读取相对于 `assets` 的播放路径。文件按 `audio/en-gb`、`audio/en-us` 分组，各有 `words`、`sentences` 子目录。词义卡的 `sentence` 为 `null`。
 
-首批 54 幅插画从词光原图中按本课词义筛选，随安装包离线提供。「课程与内容来源」列出词光署名。 [插画来源记录](../app/src/main/assets/licenses/illustration-attribution.tsv) · [词光 CC BY 4.0 授权](https://github.com/designfuchen/word-atlas/blob/c7bc4eef9fd93a09e84be584044ec441bac0b47b/CONTENT_LICENSE.md)
+认识新词和课程词卡提供离线配图，共 2,076 张插画，覆盖 KET 的 1,193 个词条和 PET 的 1,964 个词条。其中 54 张取自词光，「课程与内容来源」列出署名。 [插画来源记录](../app/src/main/assets/licenses/illustration-attribution.tsv) · [词光 CC BY 4.0 授权](https://github.com/designfuchen/word-atlas/blob/c7bc4eef9fd93a09e84be584044ec441bac0b47b/CONTENT_LICENSE.md)
+
+新增的 2,022 张 KET、PET 生成插画按课程任务表批量匹配词条，已校验文件可读取及引用完整性。画面与目标词义是否相符，尚未逐张人工审核。
 
 课程生成配图的清单格式、出图要求、增量规则和发布路径见[课程配图任务规范](COURSE-ILLUSTRATIONS.md)。
 

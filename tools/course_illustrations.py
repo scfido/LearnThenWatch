@@ -14,6 +14,7 @@ COURSES = ("ket", "pet")
 APPROVAL_FIELDS = ("item_id", "image_id", "input_sha256", "sha256")
 SOURCE_FIELDS = ("item_id", "asset", "sha256", "source")
 SHA256 = re.compile(r"[a-f0-9]{64}")
+WORD_ATLAS_DIRECTORY = "illustrations/word-atlas"
 GENERATED = re.compile(r"illustrations/generated/(ket|pet)/(\1_[a-z0-9][a-z0-9_-]*)\.webp")
 
 
@@ -122,20 +123,20 @@ def course_illustrations(root, assets, rows, selected=None):
 
 
 def write_atomic(path, write):
-    with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", newline="", delete=False) as file:
-        temp = Path(file.name)
-        try:
+    file = NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", newline="", delete=False)
+    temp = Path(file.name)
+    try:
+        with file:
             write(file)
-            file.close()
-            temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o644)
-            temp.replace(path)
-        finally:
-            temp.unlink(missing_ok=True)
+        temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def write_table(path, fields, rows):
     def write(file):
-        writer = csv.DictWriter(file, fields, delimiter="\t", quoting=csv.QUOTE_NONE, lineterminator="\n")
+        writer = csv.DictWriter(file, fields, delimiter="\t", quotechar=None, quoting=csv.QUOTE_NONE, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 

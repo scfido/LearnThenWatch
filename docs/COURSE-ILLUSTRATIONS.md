@@ -49,6 +49,8 @@ HF_HOME="$PWD/.hf-cache" .venv/bin/python generate.py --course ket \
 
 ## 审核与随包发布
 
+已随包接入的首批 2,022 张生成插画按任务表批量写入 `approved.tsv`，并完成文件和映射校验。这批图片尚未逐张人工核对画面与目标词义。
+
 1. 按 `criterion` 在电视观看距离审核候选图。通过后，把 WebP 放到上表所示的 App 资源目录。
 2. 为通过审核的词条填写对应课程 `approved.tsv`。列依次为 `item_id`、`image_id`、`input_sha256`、`sha256`。后两项来自生成回执。
 3. 在 App 仓库预览并应用该课程的映射，再校验随包课程。命令同步更新课程表、插画来源记录和覆盖统计。
@@ -59,4 +61,4 @@ python3 tools/course_illustrations.py --course ket --apply
 python3 tools/validate_curriculum.py
 ```
 
-课程表的 `illustration` 字段使用相对于 assets 的路径，例如 `illustrations/generated/ket/ket_000c285457fc.webp`。既有词光插画继续使用 `tools/illustrations.tsv` 和原有授权记录。`skip` 条目发布时图片路径留空。
+课程表的 `illustration` 字段使用相对于 assets 的路径，例如 `illustrations/generated/ket/ket_000c285457fc.webp`。词光插画放在 `illustrations/word-atlas/`，沿用 `tools/illustrations.tsv` 和原有授权记录。`skip` 条目发布时图片路径留空。课程校验要求随包 WebP 均被词条引用。

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import wave
 
-from course_illustrations import GENERATED, course_illustrations
+from course_illustrations import GENERATED, WORD_ATLAS_DIRECTORY, course_illustrations
 from encode_pronunciation import encode_wav
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -171,7 +171,7 @@ def main():
             if approval["word"] != word or approval["meaning"] != row["meaning"] or approval["atlas_id"] != entry.get("id"):
                 raise ValueError(f"Recheck the illustration for {row['id']}")
             image = f"{entry['id']}.webp"
-            row["illustration"] = "illustrations/" + image
+            row["illustration"] = f"{WORD_ATLAS_DIRECTORY}/{image}"
             source = args.atlas / "public/atlas/img" / image
             attribution.append({"item_id": row["id"], "asset": row["illustration"], "sha256": digest(source),
                                 "source": f"https://github.com/designfuchen/word-atlas/blob/{ATLAS_REVISION}/public/atlas/img/{image}"})
@@ -206,7 +206,7 @@ def main():
         shutil.copyfile(source, output)
     for relative in sorted({row["asset"] for row in attribution if not GENERATED.fullmatch(row["asset"])}):
         output = ASSETS / relative
-        output.parent.mkdir(exist_ok=True)
+        output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(args.atlas / "public/atlas/img" / output.name, output)
 
     write_table(ASSETS / "curriculum.tsv", (*BASE_FIELDS, "illustration", "ipa"), rows)

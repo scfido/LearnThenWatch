@@ -50,8 +50,10 @@ public final class VocabularyCatalogTest {
             check("/klɑːs/".equals(course.findWord(level, "class").ipa), "Expected the textbook British pronunciation of class");
             check("/kləʊs/".equals(course.findWord(level, "close").ipa), "Expected close as an adjective");
             check("/rɪˈkɔːd/".equals(course.findWord(level, "record").ipa), "Expected record as a verb");
-            check(!course.findWord(level, "book").illustration.isEmpty()
-                    && course.findWord(level, "break").illustration.isEmpty(), "Review images by teaching sense");
+            check("illustrations/word-atlas/book.webp".equals(course.findWord(level, "book").illustration),
+                    "Keep the original Word Atlas book illustration");
+            check("illustrations/generated/ket/ket_14ebe56a5008.webp".equals(course.findWord(level, "break").illustration),
+                    "Both levels use the shared illustration for the school break sense");
         }
         System.out.println("PASS: " + course.items.size() + " items, " + examples + " natural examples, " + audio.size()
                 + " bundled audio files, " + questions + " generated questions");

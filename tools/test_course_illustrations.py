@@ -26,8 +26,9 @@ class IllustrationCoursesTest(unittest.TestCase):
         (sources / "illustration-attribution.tsv").write_text("\t".join(SOURCE_FIELDS) + "\n")
         (sources / "coverage.json").write_text('{"illustrations":{"items":0,"files":0}}')
         (self.assets / "curriculum.tsv").write_text(
-            "id\tstage\tword\tmeaning\tillustration\n"
-            "ket_sample\tKET\tmonkey\t猴子\t\npet_sample\tPET\tmonkey\t猴子\t\n",
+            "id\tstage\tword\tmeaning\tillustration\texample\n"
+            'ket_sample\tKET\tmonkey\t猴子\t\tShe said, "Look at the monkey!"\n'
+            "pet_sample\tPET\tmonkey\t猴子\t\tThe monkey climbed the tree.\n",
             encoding="utf-8",
         )
         image = self.assets / ASSET
@@ -49,7 +50,7 @@ class IllustrationCoursesTest(unittest.TestCase):
     def export(self, course):
         path = self.root / "build" / course / "jobs.json"
         self.assertEqual(export_jobs(self.root, self.assets, course, path), 1)
-        return json.loads(path.read_text())["jobs"][0]
+        return json.loads(path.read_text(encoding="utf-8"))["jobs"][0]
 
     def approve(self, course, fingerprint):
         digest = hashlib.sha256(IMAGE).hexdigest()
@@ -69,7 +70,9 @@ class IllustrationCoursesTest(unittest.TestCase):
         self.assertEqual(apply_course(self.root, self.assets, "ket", apply=True), 1)
         self.assertEqual([row["illustration"] for row in table(self.assets / "curriculum.tsv")], [ASSET, ""])
         self.assertEqual(apply_course(self.root, self.assets, "pet", apply=True), 1)
-        self.assertEqual([row["illustration"] for row in table(self.assets / "curriculum.tsv")], [ASSET, ASSET])
+        rows = table(self.assets / "curriculum.tsv")
+        self.assertEqual([row["illustration"] for row in rows], [ASSET, ASSET])
+        self.assertEqual(rows[0]["example"], 'She said, "Look at the monkey!"')
         coverage = json.loads((self.assets / "licenses/coverage.json").read_text())
         self.assertEqual(coverage["illustrations"], {"items": 2, "files": 1})
 

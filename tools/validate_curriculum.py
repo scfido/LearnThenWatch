@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from course_illustrations import GENERATED, course_illustrations
+from course_illustrations import GENERATED, WORD_ATLAS_DIRECTORY, course_illustrations
 
 APP = Path(__file__).resolve().parents[1]
 ASSETS = APP / "app/src/main/assets"
@@ -61,7 +61,7 @@ def main():
                 assert clips["sentence"] == f"audio/{accent}/sentences/{sentence_hash}.mp3", row["id"]
                 audio[accent]["sentence"].add(ASSETS / clips["sentence"])
         if row["illustration"]:
-            assert (re.fullmatch(r"illustrations/[a-zA-Z0-9_-]+\.webp", row["illustration"])
+            assert (re.fullmatch(rf"{WORD_ATLAS_DIRECTORY}/[a-zA-Z0-9_-]+\.webp", row["illustration"])
                     or GENERATED.fullmatch(row["illustration"])), row
             image = ASSETS / row["illustration"]
             data = image.read_bytes()
@@ -102,6 +102,8 @@ def main():
         assert len(groups["word"]) == report["audio_files_expected"]
         assert len(groups["sentence"]) == report["sentence_audio_files_expected"]
     pictures = {asset for asset, _ in illustrated.values()}
+    bundled_pictures = {path.relative_to(ASSETS).as_posix() for path in (ASSETS / "illustrations").rglob("*.webp")}
+    assert pictures == bundled_pictures, f"Unreferenced bundled illustrations: {sorted(bundled_pictures - pictures)}"
     pronunciation = report["pronunciation"]
     assert pronunciation["accent"] == "en-GB" and pronunciation["ipa_items"] == len(rows)
     assert pronunciation["voices"] == voices and pronunciation["model"] == "doubao-seed-tts-3-0"

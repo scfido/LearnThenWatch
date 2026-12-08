@@ -8,10 +8,13 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Versioned, immutable offline course. Item identifiers never depend on file order. */
 public final class VocabularyCatalog {
     public static final String VERSION = "2026.11.29";
+    private static final Pattern ILLUSTRATION_PATH = Pattern.compile(
+            "illustrations/(?:(?:word-atlas/)?[a-zA-Z0-9_-]+|generated/(ket|pet)/\\1_[a-z0-9][a-z0-9_-]*)\\.webp");
     public final List<Item> items;
     private final Map<String, Item> byId = new LinkedHashMap<>();
     private final Map<String, Map<String, Item>> byStageAndWord = new LinkedHashMap<>();
@@ -81,7 +84,7 @@ public final class VocabularyCatalog {
             if (!c[7].startsWith("audio/") || c[7].contains("..") || c[7].contains("\\"))
                 throw new IOException("Course line " + number + ": invalid audio path");
             if (!c[9].matches("/[^/]+/")) throw new IOException("Course line " + number + ": invalid IPA");
-            if (!c[8].isEmpty() && !c[8].matches("illustrations/[a-zA-Z0-9_-]+\\.webp"))
+            if (!c[8].isEmpty() && !ILLUSTRATION_PATH.matcher(c[8]).matches())
                 throw new IOException("Course line " + number + ": invalid illustration path");
             result.add(new Item(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[9], c[8]));
         }
