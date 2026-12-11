@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private LearningRepository repository;
     private TvUiTheme theme;
     private LessonScreen study;
+    private LetterCollectionScreen letterCollection;
     private final ScreenHistory navigation = new ScreenHistory(new Screen("home"));
     private Screen pendingGate;
     private String pageName = "home";
@@ -79,14 +80,26 @@ public final class MainActivity extends Activity {
         if (repository == null) return;
         refreshTheme();
         MonitorRecovery.request(this);
-        if (study != null) study.resume(); else renderCurrent();
+        if (letterCollection != null && letterCollection.resumeSystemDialog()) parentAuthenticated = true;
+        else if (study != null) study.resume();
+        else renderCurrent();
     }
     @Override public void onPause() {
         remember(); foreground = false; handler.removeCallbacks(tick);
         if (study != null) study.pauseAudio();
+        if (letterCollection != null) letterCollection.pause();
         parentAuthenticated = false; pinInput = ""; pendingPin = null; confirmingPin = false; pinBusy = false;
         if ("pin".equals(navigation.current().name) && "change-new".equals(navigation.current().argument)) navigation.backTo("parent");
         super.onPause();
+    }
+    @Override public void onStop() {
+        stopLetterCollection();
+        super.onStop();
+    }
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == LetterCollectionScreen.MICROPHONE_PERMISSION && letterCollection != null)
+            letterCollection.permissionResult();
     }
     @Override public void onSaveInstanceState(Bundle state) {
         remember(); ArrayList<Bundle> saved = new ArrayList<>();
@@ -174,7 +187,8 @@ public final class MainActivity extends Activity {
         renderCurrent();
     }
     private static boolean protectedPage(String name) {
-        return "parent".equals(name) || "monitor".equals(name) || "confirm".equals(name) || "unitpicker".equals(name) || "sources".equals(name) || "license".equals(name);
+        return "parent".equals(name) || "monitor".equals(name) || "confirm".equals(name) || "unitpicker".equals(name)
+                || "sources".equals(name) || "license".equals(name) || "voice".equals(name);
     }
     private String section() {
         List<Screen> entries = navigation.entries();
@@ -184,7 +198,11 @@ public final class MainActivity extends Activity {
         }
         return "home";
     }
-    private void stopMedia() { if (study != null) { study.close(); study = null; } }
+    private void stopLetterCollection() { if (letterCollection != null) { letterCollection.close(); letterCollection = null; } }
+    private void stopMedia() {
+        if (study != null) { study.close(); study = null; }
+        stopLetterCollection();
+    }
     private void renderCurrent() {
         if (repository == null) return;
         theme.refresh(repository.settings().themeMode, null); theme.applyWindow(this, false);
@@ -206,6 +224,7 @@ public final class MainActivity extends Activity {
                 case "records": records(); break;
                 case "review": reviewList(); break;
                 case "parent": parent(); break;
+                case "voice": letterCollection(); break;
                 case "monitor": monitor(); break;
                 case "pin": renderPin(destination.argument); break;
                 case "confirm": confirmAction(destination.argument); break;
@@ -435,6 +454,7 @@ public final class MainActivity extends Activity {
         setting("parent:accent", "发音风格", s.pronunciationAccent.label, v -> v.pronunciationAccent = v.pronunciationAccent.next());
         setting("parent:speak", "自动朗读", s.autoSpeak ? "开启" : "关闭", v -> v.autoSpeak = !v.autoSpeak);
         setting("parent:hints", "中文辅助", s.chineseHints ? "开启" : "关闭", v -> v.chineseHints = !v.chineseHints);
+        action("parent:voice", "字母发音采集  ›", () -> go(new Screen("voice")));
         sectionTitle("系统与记录");
         tile("parent:theme", "界面主题", s.themeMode.label, this::changeTheme);
         action("parent:monitor", "监控检查 · 开机恢复  ›", () -> go(new Screen("monitor")));
@@ -445,6 +465,11 @@ public final class MainActivity extends Activity {
         sectionTitle("PIN 与本机数据"); action("parent:pin", "修改家长 PIN  ›", () -> go(new Screen("pin", "change-old")));
         action("parent:defaults", "恢复默认配置  ›", () -> go(new Screen("confirm", "defaults")));
         action("parent:reset", "清除学习与观看记录  ›", () -> go(new Screen("confirm", "reset")));
+    }
+    private void letterCollection() {
+        shell("字母发音采集", "每个字母显示 3 秒，看到「请读」就读一次。录音会按字母自动保存。");
+        LetterSampleStore samples = new LetterSampleStore(getNoBackupFilesDir().toPath().resolve("letter-samples"));
+        letterCollection = new LetterCollectionScreen(this, theme, content, this::register, samples);
     }
     private void changeTheme() {
         if (!parentAuthenticated) { renderCurrent(); return; }

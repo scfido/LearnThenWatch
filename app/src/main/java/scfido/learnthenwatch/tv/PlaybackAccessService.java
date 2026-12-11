@@ -35,6 +35,7 @@ public final class PlaybackAccessService extends AccessibilityService {
     public static final String TARGET = "com.xiaodianshi.tv.yst";
     private static volatile PlaybackAccessStatus liveStatus = new PlaybackAccessStatus(PlaybackAccessStatus.Kind.CONNECTING, "等待系统连接");
     private final Handler handler = new Handler();
+    private final XiaomiVoiceAssistant voiceAssistant = new XiaomiVoiceAssistant(this, handler);
     private final PlaybackTimer clock = new PlaybackTimer(0);
     private final PlayerWindowTracker playback = new PlayerWindowTracker(TARGET, BuildConfig.APPLICATION_ID);
     private LearningRepository repository;
@@ -135,11 +136,14 @@ public final class PlaybackAccessService extends AccessibilityService {
         int type = event.getEventType();
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            voiceAssistant.onWindowStateChanged(event);
             playback.activity(String.valueOf(event.getPackageName()), String.valueOf(event.getClassName()), event.getWindowId());
             if (playback.definitelyOther()) { dismissGate(); clock.reset(); }
         }
         requestSample();
     }
+
+    XiaomiVoiceAssistant voiceAssistant() { return voiceAssistant; }
 
     private boolean screenOn() {
         return ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
@@ -485,6 +489,7 @@ public final class PlaybackAccessService extends AccessibilityService {
 
     private void shutdown() {
         shuttingDown = true; handler.removeCallbacksAndMessages(null);
+        voiceAssistant.clear();
         dismissGate(); clock.reset(); playback.reset();
         if (volumeFade != null) { volumeFade.close(); volumeFade = null; }
         if (instance == this) instance = null;

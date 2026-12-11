@@ -10,13 +10,18 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.InputStreamReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.zip.ZipFile;
 import scfido.learnthenwatch.tv.ScreenHistory.Screen;
 import static scfido.learnthenwatch.tv.LearningState.*;
 
@@ -40,6 +45,136 @@ final class RemoteNavigationChecks {
         RemoteNavigationChecks checks = new RemoteNavigationChecks(i, c);
         try { checks.run(true); return checks.assertions; } finally { checks.close(); }
     }
+    private static final class SyntheticLetters extends LetterRecording {
+        final StringBuilder prompts = new StringBuilder();
+        final Listener listener;
+        final char silentLetter;
+        int starts;
+
+        SyntheticLetters(Listener listener, char silentLetter) {
+            super(listener);
+            this.listener = listener;
+            this.silentLetter = silentLetter;
+        }
+        @Override void start() { starts++; listener.ready(); }
+        @Override void beginWindow(char label) { super.beginWindow(label); prompts.append(label); }
+        @Override Clip endWindow() {
+            Clip clip = super.endWindow();
+            if (clip == null) return null;
+            clip.size = clip.samples.length;
+            if (clip.label != silentLetter) {
+                for (int i = RATE; i < RATE + RATE / 4; i++)
+                    clip.samples[i] = (short) (((i / 16) % 2 == 0 ? 1 : -1) * (1000 + clip.label));
+            }
+            return clip;
+        }
+    }
+
+    private void awaitUi(BooleanSupplier condition, long timeout, String message) {
+        long end = SystemClock.elapsedRealtime() + timeout;
+        boolean[] reached = {false};
+        do {
+            main(() -> reached[0] = condition.getAsBoolean());
+            if (reached[0]) break;
+            SystemClock.sleep(60);
+        } while (SystemClock.elapsedRealtime() < end);
+        check(reached[0], message);
+    }
+
+    private void checkTimedCollection() throws Exception {
+        Path temporary = Files.createTempDirectory(context.getCacheDir().toPath(), "qa-letter-");
+        LetterSampleStore samples = new LetterSampleStore(temporary);
+        Path output = Files.createTempFile(LetterCollectionScreen.exportDirectory(context), "qa-letter-round-", ".zip");
+        LinearLayout parent = (LinearLayout) field(activity, "content");
+        int[] visibility = new int[parent.getChildCount()];
+        LinearLayout[] form = new LinearLayout[1];
+        LetterCollectionScreen[] screen = new LetterCollectionScreen[1];
+        SyntheticLetters[] mic = new SyntheticLetters[1];
+        TextView[] prompt = new TextView[1], record = new TextView[1];
+        try {
+            // Use the real screen and elapsed time, with a private fixture directory and synthetic microphone.
+            main(() -> {
+                for (int i = 2; i < visibility.length; i++) {
+                    visibility[i] = parent.getChildAt(i).getVisibility();
+                    parent.getChildAt(i).setVisibility(View.GONE);
+                }
+                form[0] = new LinearLayout(activity);
+                form[0].setOrientation(LinearLayout.VERTICAL);
+                parent.addView(form[0]);
+                screen[0] = new LetterCollectionScreen(activity, (TvUiTheme) field(activity, "theme"), form[0],
+                        View::setTag, samples);
+                prompt[0] = form[0].findViewWithTag("voice:prompt");
+                record[0] = form[0].findViewWithTag("voice:record");
+                mic[0] = new SyntheticLetters(screen[0], 'B');
+                screen[0].beginSession(mic[0]);
+                check(prompt[0].getText().toString().contains("准备读"), "starts with preparation before capturing");
+            });
+            awaitUi(() -> mic[0].prompts.toString().equals("A"), 6000, "first cue opens after countdown");
+            main(() -> record[0].performClick());
+            settle(3200);
+            check(samples.counts()[0] == 0 && mic[0].prompts.toString().equals("A"), "pause discards the partial slot and cancels its timer");
+            main(() -> {
+                mic[0] = new SyntheticLetters(screen[0], 'B');
+                screen[0].beginSession(mic[0]);
+            });
+            awaitUi(() -> mic[0].prompts.toString().equals("ABC"), 15000, "A, silent B and C appear without additional keys");
+            main(() -> {
+                TextView progress = form[0].findViewWithTag("voice:progress");
+                check(progress.getText().toString().contains("B 未收到声音"), "the next cue reports a silent microphone immediately");
+            });
+            save("letter-collection-running");
+            awaitUi(() -> record[0].getText().toString().contains("补录"), 90000, "round stops automatically with a missing-letter action");
+            check(mic[0].starts == 1 && mic[0].prompts.toString().equals(LetterSampleStore.ALPHABET),
+                    "one microphone session presents all 26 cues in order");
+            int[] counts = samples.counts();
+            for (int i = 0; i < counts.length; i++) check(counts[i] == (i == 1 ? 0 : 1), "saved count for letter " + i);
+            main(() -> {
+                mic[0] = new SyntheticLetters(screen[0], ' ');
+                screen[0].beginSession(mic[0]);
+            });
+            awaitUi(() -> record[0].getText().toString().equals("再录一轮"), 10000, "one-click catch-up finishes after B only");
+            check(mic[0].prompts.toString().equals("B"), "only missing B was prompted again");
+            check(samples.export(output) == 26, "exports one recording per letter to shared media");
+            try (ZipFile zip = new ZipFile(output.toFile())) {
+                byte[] manifest;
+                try (java.io.InputStream in = zip.getInputStream(zip.getEntry("manifest.tsv"))) {
+                    manifest = readEntry(in);
+                }
+                String[] rows = new String(manifest, java.nio.charset.StandardCharsets.UTF_8).trim().split("\n");
+                check(rows.length == 27, "manifest has a header and 26 labelled samples");
+                for (int i = 1; i < rows.length; i++) {
+                    char label = LetterSampleStore.ALPHABET.charAt(i - 1);
+                    String[] fields = rows[i].split("\t");
+                    check(fields[1].equals(String.valueOf(label)) && fields[0].startsWith(label + "/"), "prompt label in manifest");
+                    try (java.io.InputStream in = zip.getInputStream(zip.getEntry(fields[0]))) {
+                        byte[] wav = readEntry(in);
+                        int sample = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                                .getShort(44 + LetterRecording.RATE * 2);
+                        check(wav.length == 44 + LetterRecording.RATE * 3 * 2 && sample == 1000 + label, "correct cue audio under " + label);
+                    }
+                }
+            }
+        } finally {
+            main(() -> {
+                if (screen[0] != null) screen[0].close();
+                if (form[0] != null) parent.removeView(form[0]);
+                for (int i = 2; i < visibility.length; i++) parent.getChildAt(i).setVisibility(visibility[i]);
+                parent.findViewWithTag("voice:record").requestFocus();
+            });
+            samples.clear(output);
+            for (char letter : LetterSampleStore.ALPHABET.toCharArray()) Files.deleteIfExists(temporary.resolve(String.valueOf(letter)));
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static byte[] readEntry(java.io.InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int size;
+        while ((size = in.read(buffer)) != -1) bytes.write(buffer, 0, size);
+        return bytes.toByteArray();
+    }
+
     private void run(boolean appearanceOnly) throws Exception {
         if (PlaybackAccessService.instance != null) throw new IllegalStateException("Temporarily disable this app's service before isolated remote tests");
         context.deleteDatabase(database); context.getSharedPreferences(preferences, 0).edit().clear().commit();
@@ -160,6 +295,20 @@ final class RemoteNavigationChecks {
         check(((TextView) activity.getWindow().getDecorView().findViewWithTag("monitor:status")).getText().toString().equals(monitor.message), "monitor page uses shared live status");
         save("monitor"); key(KeyEvent.KEYCODE_BACK); checkPage("parent"); checkFocus("parent:monitor");
 
+        seek("parent:voice", KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_CENTER);
+        checkPage("voice"); checkFocus("voice:record"); noReturnButtons();
+        check(!enabled("voice:replay") && !enabled("voice:redo"), "only relevant actions are available on entry");
+        TextView prompt = activity.getWindow().getDecorView().findViewWithTag("voice:prompt");
+        String firstLetter = prompt.getText().toString();
+        seek("voice:choose", KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);
+        key(firstLetter.endsWith("Z") ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        check(!prompt.getText().toString().equals(firstLetter), "remote chooses a starting letter");
+        checkFocus("voice:record");
+        save("letter-collection");
+        checkTimedCollection();
+        key(KeyEvent.KEYCODE_BACK); checkPage("parent"); checkFocus("parent:voice");
+
         seek("parent:sources", KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("sources");
         String sourceFocus = focusTag(); key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("license"); noReturnButtons();
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_BACK); checkPage("sources"); checkFocus(sourceFocus);
@@ -187,6 +336,11 @@ final class RemoteNavigationChecks {
         key(KeyEvent.KEYCODE_BACK); checkPage("home");
         menu("parent"); unlock(); seek("parent:monitor", KeyEvent.KEYCODE_DPAD_DOWN);
         key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("monitor");
+        key(KeyEvent.KEYCODE_HOME); settle(250);
+        main(() -> activity.startActivity(new Intent(activity, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)));
+        settle(400); checkPage("pin"); key(KeyEvent.KEYCODE_BACK); checkPage("home");
+        menu("parent"); unlock(); seek("parent:voice", KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER); checkPage("voice");
         key(KeyEvent.KEYCODE_HOME); settle(250);
         main(() -> activity.startActivity(new Intent(activity, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)));
         settle(400); checkPage("pin"); key(KeyEvent.KEYCODE_BACK); checkPage("home");
