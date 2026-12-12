@@ -36,7 +36,7 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
     private final LetterSampleStore store;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable timer = this::tick;
-    private final Runnable pauseTimeout = this::close;
+    private final Runnable overlayTimeout = this::overlayTimeout;
     private final boolean hasXiaomiAssistant;
     private final Button record, choose, replay, redo, export, clear;
     private final TextView prompt, progress, status;
@@ -45,7 +45,7 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
     private String sequence = "", missingNext = "", previousResult = "";
     private int firstLetter, position;
     private long deadline;
-    private boolean interacted, busy, closed, paused, assistantReturn, finished;
+    private boolean interacted, busy, closed, paused, covered, assistantReturn, finished;
     private boolean micReady, preparing, retrying, permissionPending, permissionAnswered;
     private LetterRecording recording;
     private LetterRecording.Clip lastTake;
@@ -87,8 +87,14 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
     }
 
     private String recordingGuide() {
-        return hasXiaomiAssistant ? "使用小米遥控器时，开启观看管控后，全程按住语音键即可。"
-                : "使用遥控器麦克风时，全程按住语音键。";
+        if (!hasXiaomiAssistant) return "使用遥控器麦克风时，全程按住语音键。";
+        return PlaybackAccessService.isConnected() ? "开始后按住语音键，等小爱收起再跟读。"
+                : serviceUnavailable();
+    }
+
+    private String serviceUnavailable() {
+        String version = BuildConfig.DEBUG ? "调试版" : "当前版本";
+        return version + "的无障碍服务未连接，无法收起小爱。请为本版本启用「观看管控」。";
     }
 
     private char letter() {
@@ -187,9 +193,13 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
         if (closed || paused || busy || permissionPending || recording != null || (redoLast && lastTake == null)) return;
         interacted = true;
         stopPlayback();
+        if (hasXiaomiAssistant && !PlaybackAccessService.isConnected()) {
+            status.setText(serviceUnavailable());
+            return;
+        }
         retrying = redoLast;
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            beginSession(new LetterRecording(this));
+            startMicrophone();
             return;
         }
         permissionPending = true;
@@ -208,7 +218,7 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
     private void finishPermissionRequest() {
         permissionPending = permissionAnswered = false;
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            beginSession(new LetterRecording(this));
+            startMicrophone();
         } else {
             retrying = false;
             status.setText("请在电视的应用权限设置中允许使用麦克风，再开始采集。");
@@ -217,7 +227,16 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
         }
     }
 
-    void beginSession(LetterRecording input) {
+    private void startMicrophone() {
+        PlaybackAccessService service = PlaybackAccessService.instance;
+        if (hasXiaomiAssistant && service == null) {
+            failed(serviceUnavailable());
+            return;
+        }
+        beginSession(new LetterRecording(this), hasXiaomiAssistant ? service.voiceAssistant() : null);
+    }
+
+    void beginSession(LetterRecording input, XiaomiVoiceAssistant assistant) {
         if (closed || paused || busy || recording != null) return;
         interacted = true;
         if (!retrying && sequence.isEmpty()) {
@@ -231,19 +250,27 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
         recording = input;
         preparing = true;
         micReady = false;
-        PlaybackAccessService service = PlaybackAccessService.instance;
-        if (hasXiaomiAssistant && service != null) {
-            watching = service.voiceAssistant();
-            watching.watch(recording, accepted -> {
-                if (paused && accepted) assistantReturn = true;
-                if (!accepted) status.setText("请收起小爱同学，回到字母提示。");
-            });
-        }
+        watching = assistant;
+        if (watching != null) watching.watch(recording, this::assistantResult);
         prompt.setKeepScreenOn(true);
         status.setText("正在打开麦克风…");
         refresh();
         record.requestFocus();
         recording.start();
+    }
+
+    private void assistantResult(boolean accepted) {
+        if (!accepted) {
+            failed(PlaybackAccessService.isConnected()
+                    ? "未能收起小爱，请关闭弹窗后继续录音。" : serviceUnavailable());
+        } else if (covered) {
+            assistantReturn = true;
+        } else {
+            // An accessibility event alone can identify an overlay on some firmware.
+            interruptCue();
+            refresh();
+            continueTiming();
+        }
     }
 
     @Override public void ready() {
@@ -252,7 +279,7 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
     }
 
     private void continueTiming() {
-        if (closed || paused || recording == null || !micReady || busy) return;
+        if (closed || paused || covered || recording == null || !micReady || busy) return;
         if (preparing) startTimer(PREPARE_SECONDS);
         else openLetter();
     }
@@ -271,7 +298,7 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
     }
 
     private void tick() {
-        if (closed || paused || recording == null || busy) return;
+        if (closed || paused || covered || recording == null || busy) return;
         long remaining = deadline - SystemClock.uptimeMillis();
         if (remaining <= 0) {
             if (preparing) openLetter();
@@ -342,6 +369,8 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
 
     private void stopMicrophone() {
         main.removeCallbacks(timer);
+        main.removeCallbacks(overlayTimeout);
+        covered = assistantReturn = false;
         prompt.setKeepScreenOn(false);
         if (watching != null) { watching.stop(recording); watching = null; }
         if (recording != null) { recording.cancel(); recording = null; }
@@ -450,21 +479,44 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
         }
     }
 
-    void pause() {
-        paused = true;
-        assistantReturn = false;
-        stopPlayback();
-        if (permissionPending) return;
-        if (watching == null) { close(); return; }
-        // A verified Xiaomi overlay may briefly cover a cue. Restart that cue on return.
+    private void interruptCue() {
         main.removeCallbacks(timer);
         recording.endWindow();
         preparing = true;
-        main.postDelayed(pauseTimeout, 1800);
+    }
+
+    void windowFocusChanged(boolean hasFocus) {
+        if (closed || watching == null) return;
+        if (!hasFocus) {
+            if (covered) return;
+            covered = true;
+            interruptCue();
+            status.setText("等待返回采集页…");
+            watching.focusLost();
+            main.postDelayed(overlayTimeout, 2500);
+        } else if (covered && !paused) {
+            main.removeCallbacks(overlayTimeout);
+            watching.focusRestored();
+            covered = assistantReturn = false;
+            refresh();
+            continueTiming();
+        }
+    }
+
+    private void overlayTimeout() {
+        if (paused) close();
+        else failed("录音已暂停，请关闭遮挡采集页的窗口后继续。");
+    }
+
+    void pause() {
+        paused = true;
+        stopPlayback();
+        if (permissionPending) return;
+        if (watching == null) { close(); return; }
+        windowFocusChanged(false);
     }
 
     boolean resumeSystemDialog() {
-        main.removeCallbacks(pauseTimeout);
         if (closed || !paused) return false;
         paused = false;
         if (permissionPending) {
@@ -472,17 +524,14 @@ final class LetterCollectionScreen implements LetterRecording.Listener {
             return true;
         }
         if (!assistantReturn) return false;
-        assistantReturn = false;
-        refresh();
-        continueTiming();
+        if (activity.hasWindowFocus()) windowFocusChanged(true);
         return true;
     }
 
     void close() {
         closed = true;
         if (dialog != null) { dialog.dismiss(); dialog = null; }
-        main.removeCallbacks(pauseTimeout);
-        permissionPending = permissionAnswered = assistantReturn = false;
+        permissionPending = permissionAnswered = false;
         stopMicrophone();
         stopPlayback();
         lastTake = null;

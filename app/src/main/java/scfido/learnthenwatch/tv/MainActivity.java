@@ -96,6 +96,10 @@ public final class MainActivity extends Activity {
         stopLetterCollection();
         super.onStop();
     }
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (letterCollection != null) letterCollection.windowFocusChanged(hasFocus);
+    }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == LetterCollectionScreen.MICROPHONE_PERMISSION && letterCollection != null)

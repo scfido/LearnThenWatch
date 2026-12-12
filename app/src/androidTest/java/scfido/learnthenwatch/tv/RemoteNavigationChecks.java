@@ -6,10 +6,13 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.InputStreamReader;
@@ -20,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.zip.ZipFile;
 import scfido.learnthenwatch.tv.ScreenHistory.Screen;
@@ -81,6 +85,65 @@ final class RemoteNavigationChecks {
         check(reached[0], message);
     }
 
+    private void checkAssistantInterruptions(LetterCollectionScreen screen, TextView record) {
+        // Exercise the real focus and timer callbacks without sending global Back to the TV.
+        AtomicInteger probes = new AtomicInteger(), backs = new AtomicInteger();
+        XiaomiVoiceAssistant assistant = new XiaomiVoiceAssistant(new Handler(Looper.getMainLooper()),
+                windowId -> probes.incrementAndGet() > 1, () -> { backs.incrementAndGet(); return true; });
+        SyntheticLetters mic = new SyntheticLetters(screen, 'B');
+        main(() -> screen.beginSession(mic, assistant));
+        awaitUi(() -> mic.prompts.toString().equals("A"), 6000, "first cue opens after countdown");
+        main(() -> {
+            screen.windowFocusChanged(false);
+            screen.windowFocusChanged(false);
+        });
+        awaitUi(() -> backs.get() == 1, 1800, "one Back after the assistant window becomes available");
+        settle(450);
+        check(backs.get() == 1, "same overlay gets only one Back");
+        main(() -> screen.windowFocusChanged(true));
+        awaitUi(() -> mic.prompts.toString().equals("AA"), 5500, "focus return repeats the interrupted letter");
+        main(() -> {
+            screen.pause();
+            screen.windowFocusChanged(false);
+        });
+        awaitUi(() -> backs.get() == 2, 1800, "a second assistant overlay can be dismissed in the same round");
+        main(() -> {
+            check(screen.resumeSystemDialog(), "verified assistant return resumes collection");
+            screen.windowFocusChanged(true);
+        });
+        awaitUi(() -> mic.prompts.toString().equals("AAA"), 5500, "second interruption still resumes at A");
+        main(() -> {
+            screen.windowFocusChanged(false);
+            record.performClick();
+        });
+        settle(600);
+        check(backs.get() == 2 && !mic.isListening(), "pause cancels pending dismissals and releases the microphone");
+
+        XiaomiVoiceAssistant unrelated = new XiaomiVoiceAssistant(new Handler(Looper.getMainLooper()),
+                windowId -> false, () -> { backs.incrementAndGet(); return true; });
+        SyntheticLetters next = new SyntheticLetters(screen, 'B');
+        main(() -> {
+            screen.beginSession(next, unrelated);
+            screen.windowFocusChanged(false);
+        });
+        settle(1500);
+        check(backs.get() == 2, "unrelated windows never receive Back");
+        main(unrelated::disconnected);
+        check(!next.isListening(), "service disconnection stops capture");
+
+        SyntheticLetters eventOnly = new SyntheticLetters(screen, 'B');
+        main(() -> {
+            screen.beginSession(eventOnly, assistant);
+            AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+            event.setPackageName("com.xiaomi.voicecontrol");
+            assistant.onWindowStateChanged(event);
+            assistant.onWindowStateChanged(event);
+            event.recycle();
+        });
+        awaitUi(() -> backs.get() == 3, 1800, "an accessibility event alone can dismiss the verified assistant");
+        main(() -> record.performClick());
+    }
+
     private void checkTimedCollection() throws Exception {
         Path temporary = Files.createTempDirectory(context.getCacheDir().toPath(), "qa-letter-");
         LetterSampleStore samples = new LetterSampleStore(temporary);
@@ -105,8 +168,11 @@ final class RemoteNavigationChecks {
                         View::setTag, samples);
                 prompt[0] = form[0].findViewWithTag("voice:prompt");
                 record[0] = form[0].findViewWithTag("voice:record");
+            });
+            checkAssistantInterruptions(screen[0], record[0]);
+            main(() -> {
                 mic[0] = new SyntheticLetters(screen[0], 'B');
-                screen[0].beginSession(mic[0]);
+                screen[0].beginSession(mic[0], null);
                 check(prompt[0].getText().toString().contains("准备读"), "starts with preparation before capturing");
             });
             awaitUi(() -> mic[0].prompts.toString().equals("A"), 6000, "first cue opens after countdown");
@@ -115,7 +181,7 @@ final class RemoteNavigationChecks {
             check(samples.counts()[0] == 0 && mic[0].prompts.toString().equals("A"), "pause discards the partial slot and cancels its timer");
             main(() -> {
                 mic[0] = new SyntheticLetters(screen[0], 'B');
-                screen[0].beginSession(mic[0]);
+                screen[0].beginSession(mic[0], null);
             });
             awaitUi(() -> mic[0].prompts.toString().equals("ABC"), 15000, "A, silent B and C appear without additional keys");
             main(() -> {
@@ -130,7 +196,7 @@ final class RemoteNavigationChecks {
             for (int i = 0; i < counts.length; i++) check(counts[i] == (i == 1 ? 0 : 1), "saved count for letter " + i);
             main(() -> {
                 mic[0] = new SyntheticLetters(screen[0], ' ');
-                screen[0].beginSession(mic[0]);
+                screen[0].beginSession(mic[0], null);
             });
             awaitUi(() -> record[0].getText().toString().equals("再录一轮"), 10000, "one-click catch-up finishes after B only");
             check(mic[0].prompts.toString().equals("B"), "only missing B was prompted again");
@@ -298,6 +364,13 @@ final class RemoteNavigationChecks {
         seek("parent:voice", KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_CENTER);
         checkPage("voice"); checkFocus("voice:record"); noReturnButtons();
         check(!enabled("voice:replay") && !enabled("voice:redo"), "only relevant actions are available on entry");
+        if (XiaomiVoiceAssistant.isEnabled(context) && !PlaybackAccessService.isConnected()) {
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            TextView notice = activity.getWindow().getDecorView().findViewWithTag("voice:status");
+            check(notice.getText().toString().contains("无障碍服务未连接")
+                    && field(field(activity, "letterCollection"), "recording") == null,
+                    "Xiaomi collection checks this build's service before requesting microphone access");
+        }
         TextView prompt = activity.getWindow().getDecorView().findViewWithTag("voice:prompt");
         String firstLetter = prompt.getText().toString();
         seek("voice:choose", KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);

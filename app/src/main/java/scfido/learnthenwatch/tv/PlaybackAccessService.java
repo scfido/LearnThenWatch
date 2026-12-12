@@ -489,10 +489,10 @@ public final class PlaybackAccessService extends AccessibilityService {
 
     private void shutdown() {
         shuttingDown = true; handler.removeCallbacksAndMessages(null);
-        voiceAssistant.clear();
+        if (instance == this) instance = null;
+        voiceAssistant.disconnected();
         dismissGate(); clock.reset(); playback.reset();
         if (volumeFade != null) { volumeFade.close(); volumeFade = null; }
-        if (instance == this) instance = null;
         status(PlaybackAccessStatus.Kind.CONNECTING, "等待系统连接 · 无障碍服务未连接");
     }
 
