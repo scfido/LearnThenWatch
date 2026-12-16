@@ -471,7 +471,7 @@ public final class MainActivity extends Activity {
         action("parent:reset", "清除学习与观看记录  ›", () -> go(new Screen("confirm", "reset")));
     }
     private void letterCollection() {
-        shell("字母发音采集", "每个字母显示 3 秒，看到「请读」就读一次。录音会按字母自动保存。");
+        shell("字母发音采集", "轻量连读每轮 5 组，只需按住一次语音键。也可以切换任务，单独录音。");
         LetterSampleStore samples = new LetterSampleStore(getNoBackupFilesDir().toPath().resolve("letter-samples"));
         letterCollection = new LetterCollectionScreen(this, theme, content, this::register, samples);
     }

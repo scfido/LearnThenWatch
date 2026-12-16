@@ -61,14 +61,17 @@ final class RemoteNavigationChecks {
             this.silentLetter = silentLetter;
         }
         @Override void start() { starts++; listener.ready(); }
-        @Override void beginWindow(char label) { super.beginWindow(label); prompts.append(label); }
+        @Override void beginWindow(String label, int seconds) {
+            super.beginWindow(label, seconds);
+            prompts.append(label);
+        }
         @Override Clip endWindow() {
             Clip clip = super.endWindow();
             if (clip == null) return null;
             clip.size = clip.samples.length;
-            if (clip.label != silentLetter) {
+            if (!clip.label.isEmpty() && clip.label.charAt(0) != silentLetter) {
                 for (int i = RATE; i < RATE + RATE / 4; i++)
-                    clip.samples[i] = (short) (((i / 16) % 2 == 0 ? 1 : -1) * (1000 + clip.label));
+                    clip.samples[i] = (short) (((i / 16) % 2 == 0 ? 1 : -1) * (1000 + clip.label.charAt(0)));
             }
             return clip;
         }
@@ -169,6 +172,14 @@ final class RemoteNavigationChecks {
                 prompt[0] = form[0].findViewWithTag("voice:prompt");
                 record[0] = form[0].findViewWithTag("voice:record");
             });
+            awaitUi(() -> form[0].findViewWithTag("voice:mode").isEnabled(), 4000, "collection progress loaded");
+            main(() -> {
+                check(record[0].getText().toString().contains("连读 5 组"), "light collection is the default");
+                form[0].findViewWithTag("voice:mode").performClick();
+            });
+            settle(150);
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
             checkAssistantInterruptions(screen[0], record[0]);
             main(() -> {
                 mic[0] = new SyntheticLetters(screen[0], 'B');
@@ -220,6 +231,8 @@ final class RemoteNavigationChecks {
                     }
                 }
             }
+            checkSpellingCollection(screen[0], form[0], samples, output);
+            checkLightCollection(screen[0], form[0], samples);
         } finally {
             main(() -> {
                 if (screen[0] != null) screen[0].close();
@@ -229,8 +242,123 @@ final class RemoteNavigationChecks {
             });
             samples.clear(output);
             for (char letter : LetterSampleStore.ALPHABET.toCharArray()) Files.deleteIfExists(temporary.resolve(String.valueOf(letter)));
+            Files.deleteIfExists(temporary.resolve("ctc"));
             Files.deleteIfExists(temporary);
         }
+    }
+
+    private void checkLightCollection(LetterCollectionScreen screen, LinearLayout form, LetterSampleStore store) throws Exception {
+        TextView record = form.findViewWithTag("voice:record");
+        TextView prompt = form.findViewWithTag("voice:prompt");
+        main(() -> form.findViewWithTag("voice:mode").performClick());
+        settle(150);
+        for (int i = SpellingPlan.Type.NOISE.ordinal(); i > SpellingPlan.Type.LIGHT.ordinal(); i--) key(KeyEvent.KEYCODE_DPAD_UP);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        SyntheticLetters mic = new SyntheticLetters(screen, 'B');
+        main(() -> {
+            check(record.getText().toString().contains("34 秒"), "light run previews time including preparation");
+            screen.beginSession(mic, null);
+        });
+        awaitUi(() -> mic.prompts.toString().equals("AHKMRBNXYQ"), 13000, "second group starts without another key");
+        main(() -> check(prompt.getText().toString().contains("B N X Y Q") &&
+                !form.findViewWithTag("voice:mode").isEnabled(), "whole cue remains visible during a hold"));
+        save("letter-light-running");
+        awaitUi(() -> record.getText().toString().contains("确认保存这 4 组"), 32000, "one silent group excluded");
+        check(mic.starts == 1 && !mic.isListening() && mic.prompts.toString().equals("AHKMRBNXYQCGWJTDUZLFEPIVOS"),
+                "one microphone start, five distinct windows, automatic stop");
+        check(store.progress().count(1, SpellingPlan.Type.LIGHT) == 0, "batch awaits parent confirmation");
+        save("letter-light-review");
+        main(() -> form.findViewWithTag("voice:inspect").performClick());
+        settle(150);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> {
+            check(prompt.getText().toString().contains("B N X Y Q") && form.findViewWithTag("voice:redo").isEnabled()
+                    && !form.findViewWithTag("voice:replay").isEnabled(), "missing second group can be redone");
+            record.performClick();
+        });
+        awaitUi(() -> record.getText().toString().contains("补录 1 组"), 5000, "one confirmation saves all usable groups");
+        check(store.progress().count(1, SpellingPlan.Type.LIGHT) == 4, "four separate light samples committed");
+        SyntheticLetters retry = new SyntheticLetters(screen, ' ');
+        main(() -> screen.beginSession(retry, null));
+        awaitUi(() -> record.getText().toString().contains("确认保存"), 13000, "only one catch-up window");
+        check(retry.prompts.toString().equals("BNXYQ"), "catch-up excludes earlier good groups and next round");
+        main(record::performClick);
+        awaitUi(() -> prompt.getText().toString().contains("T P C V Y"), 4000, "next hold starts at the next set");
+    }
+
+    private void checkSpellingCollection(LetterCollectionScreen screen, LinearLayout form,
+                                         LetterSampleStore store, Path zipPath) throws Exception {
+        TextView record = form.findViewWithTag("voice:record");
+        TextView prompt = form.findViewWithTag("voice:prompt");
+        TextView progress = form.findViewWithTag("voice:progress");
+        View skip = form.findViewWithTag("voice:skip");
+        View mode = form.findViewWithTag("voice:mode");
+        main(mode::performClick);
+        settle(150);
+        for (int i = 0; i <= SpellingPlan.Type.WORD.ordinal(); i++) key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> {
+            check(record.hasFocus() && prompt.getText().toString().contains("A P P L E"), "word task starts at APPLE");
+            check(!form.findViewWithTag("voice:choose").isEnabled(), "quick round controls hidden");
+            skip.performClick();
+            check(prompt.getText().toString().contains("B O O K"), "skip changes the prompt without a save");
+        });
+        SyntheticLetters silent = new SyntheticLetters(screen, 'B');
+        main(() -> screen.beginSession(silent, null));
+        awaitUi(() -> silent.prompts.toString().equals("BOOK"), 6000, "one BOOK window");
+        main(() -> {
+            record.performClick();
+            check(!silent.isListening() && !form.findViewWithTag("voice:redo").isEnabled(),
+                    "silent word is rejected without advancing");
+        });
+        SyntheticLetters voice = new SyntheticLetters(screen, ' ');
+        main(() -> screen.beginSession(voice, null));
+        awaitUi(() -> voice.prompts.toString().equals("BOOK"), 6000, "retry keeps both O letters");
+        main(() -> {
+            record.performClick();
+            check(!voice.isListening() && record.getText().toString().contains("确认保存"), "review stops the mic");
+            check(form.findViewWithTag("voice:replay").isEnabled() && form.findViewWithTag("voice:redo").isEnabled()
+                    && !mode.isEnabled(), "review allows replay and redo without relabelling");
+        });
+        check(store.progress().total() == 0, "skipping and reviewing create no files");
+        save("letter-spelling-review");
+        main(record::performClick);
+        awaitUi(() -> progress.getText().toString().contains("已保存 1/100") && mode.isEnabled(),
+                3000, "explicit confirmation commits one full sequence");
+        check(store.progress().first(1, SpellingPlan.Type.WORD).number == 0, "skipped APPLE still needs a take");
+        check(store.export(zipPath) == 27, "mixed export contains all earlier A–Z takes");
+        try (ZipFile zip = new ZipFile(zipPath.toFile());
+             java.io.InputStream in = zip.getInputStream(zip.getEntry("training.tsv"))) {
+            String table = new String(readEntry(in), java.nio.charset.StandardCharsets.UTF_8);
+            check(table.contains("\tBOOK\ts01\t") && table.contains("\tword\t2\t8000\n"),
+                    "one eight-second recording preserves repeated letters and task number");
+        }
+        View speaker = form.findViewWithTag("voice:speaker");
+        main(speaker::performClick);
+        settle(150);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> check(progress.getText().toString().contains("孩子 2")
+                        && progress.getText().toString().contains("已保存 0/100"),
+                "switching speakers starts independent progress"));
+        main(speaker::performClick);
+        settle(150);
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> check(progress.getText().toString().contains("已保存 1/100")
+                        && prompt.getText().toString().contains("A P P L E"),
+                "returning to the first speaker restores the earliest gap"));
+        main(mode::performClick);
+        settle(150);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        SyntheticLetters noise = new SyntheticLetters(screen, ' ');
+        main(() -> screen.beginSession(noise, null));
+        awaitUi(() -> record.getText().toString().contains("确认保存"), 10000,
+                "noise timer ends automatically and silent PCM can be reviewed");
+        main(skip::performClick);
+        check(store.progress().total() == 1, "discarding a reviewed take leaves committed progress intact");
     }
 
     private static byte[] readEntry(java.io.InputStream in) throws java.io.IOException {
@@ -372,6 +500,11 @@ final class RemoteNavigationChecks {
                     "Xiaomi collection checks this build's service before requesting microphone access");
         }
         TextView prompt = activity.getWindow().getDecorView().findViewWithTag("voice:prompt");
+        seek("voice:mode", KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        checkFocus("voice:record");
         String firstLetter = prompt.getText().toString();
         seek("voice:choose", KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);
         key(firstLetter.endsWith("Z") ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);

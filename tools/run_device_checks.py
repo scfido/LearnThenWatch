@@ -12,7 +12,9 @@ def main():
     with isolated_services(args.device):
         for suite in suites:
             parameters = [] if suite == "sqlite" else ["-e", suite, "true"]
-            output = adb(args.device, "shell", "am", "instrument", "-w", *parameters, RUNNER, timeout=240)
+            # Remote exercises both the 26-letter recording and a full five-group hold in real time.
+            output = adb(args.device, "shell", "am", "instrument", "-w", *parameters, RUNNER,
+                         timeout=330 if suite == "remote" else 240)
             print(output, flush=True)
             require_pass(output)
 

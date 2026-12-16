@@ -9,7 +9,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
-/** Keeps one microphone stream open and directs PCM only into the currently displayed letter. */
+/** Keeps one microphone stream open and directs PCM only into the currently displayed prompt. */
 class LetterRecording {
     static final int RATE = LetterSampleStore.SAMPLE_RATE;
     static final int LETTER_SECONDS = 3;
@@ -26,11 +26,22 @@ class LetterRecording {
     }
 
     static final class Clip {
-        final char label;
-        final short[] samples = new short[RATE * LETTER_SECONDS];
+        final String label;
+        final short[] samples;
         int size;
 
-        Clip(char label) { this.label = label; }
+        Clip(String label, int seconds) {
+            this.label = label;
+            samples = new short[RATE * seconds];
+        }
+
+        String reviewProblem() {
+            // Use received PCM, not wall time. A held remote may have sent no audio at all.
+            if (size < RATE / 4 * Math.max(2, label.length()))
+                return "收到的录音太短，请按住语音键重新录制。";
+            if (!label.isEmpty() && !hasSound()) return "未收到清晰的字母发音，请重录。";
+            return null;
+        }
 
         void append(short[] input, int count) {
             int length = Math.min(count, samples.length - size);
@@ -58,7 +69,8 @@ class LetterRecording {
     LetterRecording(Listener listener) { this.listener = listener; }
     void start() { new Thread(this::run, "letter-recording").start(); }
     boolean isListening() { return !cancelled; }
-    synchronized void beginWindow(char label) { window = new Clip(label); }
+    synchronized void beginWindow(String label, int seconds) { window = new Clip(label, seconds); }
+    synchronized int receivedSamples() { return window == null ? 0 : window.size; }
 
     synchronized Clip endWindow() {
         Clip completed = window;
