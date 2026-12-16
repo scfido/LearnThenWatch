@@ -9,15 +9,22 @@ final class SpellingRound {
     static final class Group {
         final SpellingPlan prompt;
         LetterRecording.Clip clip;
+        LetterSampleStore.Take saved;
 
         Group(SpellingPlan prompt) { this.prompt = prompt; }
     }
 
     private final List<Group> groups = new ArrayList<>();
+    private final boolean single;
     private int index;
     private boolean reviewing;
 
     SpellingRound(List<SpellingPlan> prompts) {
+        this(prompts, false);
+    }
+
+    SpellingRound(List<SpellingPlan> prompts, boolean single) {
+        this.single = single;
         for (SpellingPlan prompt : prompts) groups.add(new Group(prompt));
     }
 
@@ -25,7 +32,7 @@ final class SpellingRound {
     int index() { return index; }
     Group group(int i) { return groups.get(i); }
     Group current() { return group(index); }
-    boolean continuous() { return !reviewing && (size() > 1 || current().prompt.type == SpellingPlan.Type.LIGHT); }
+    boolean continuous() { return !single && !reviewing && (size() > 1 || current().prompt.type == SpellingPlan.Type.LIGHT); }
 
     int seconds() {
         SpellingPlan prompt = current().prompt;
@@ -85,7 +92,7 @@ final class SpellingRound {
         for (Group group : groups) {
             if (group.clip == null) continue;
             try {
-                store.save(owner, group.prompt, group.clip.samples, group.clip.size);
+                group.saved = store.saveGroup(owner, group.prompt, group.clip);
                 written.add(group);
             } catch (IOException error) {
                 if (written.isEmpty()) throw error;
@@ -95,10 +102,8 @@ final class SpellingRound {
         return written;
     }
 
-    void committed(List<Group> written, SpellingPlan.Progress progress, int speaker) {
-        for (Group group : written) {
-            progress.add(speaker, group.prompt.type, group.prompt.number);
-        }
+    void committed(List<Group> written, LetterSampleStore.Library library) {
+        for (Group group : written) library.add(group.saved);
         groups.removeAll(written);
         index = 0;
         if (!groups.isEmpty()) review();

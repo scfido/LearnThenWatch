@@ -16,6 +16,78 @@ public class LetterSampleStoreTest {
     private final LetterSampleStore.Session session = new LetterSampleStore.Session(1);
     @Rule public TemporaryFolder folder = new TemporaryFolder();
 
+    private static LetterRecording.Clip recording(String label, int level) {
+        LetterRecording.Clip clip = new LetterRecording.Clip(label, 3);
+        clip.size = clip.samples.length - 3;
+        for (int i = 0; i < clip.size; i++) clip.samples[i] = (short) (i % 2 == 0 ? level : -level);
+        return clip;
+    }
+
+    @Test public void libraryRetakeAndDeletionAreScopedToOneChildOnePromptAndOneWav() throws Exception {
+        Path root = folder.getRoot().toPath();
+        LetterSampleStore store = new LetterSampleStore(root);
+        SpellingPlan.Type type = SpellingPlan.Type.LIGHT;
+        SpellingPlan prompt = new SpellingPlan(type, 1);
+        LetterSampleStore.Session sibling = new LetterSampleStore.Session(2);
+        LetterRecording.Clip first = recording(prompt.label, 390);
+        Path target = store.save(session, prompt, first.samples, first.size);
+        Path other = store.save(sibling, prompt, first.samples, first.size);
+        byte[] original = Files.readAllBytes(target);
+        for (int i = 0; i <= type.target; i++)
+            if (i != 1) store.save(session, new SpellingPlan(type, i), first.samples, first.size);
+        LetterSampleStore.Library library = store.library();
+        LetterSampleStore.Take take = library.takes(1, type, 1).get(0);
+        assertEquals(first.size, store.read(take).size);
+        assertEquals(-390, store.read(take).samples[1]);
+        LetterRecording.Clip replacement = recording(prompt.label, 700);
+        assertThrows(java.io.IOException.class, () -> store.replace(sibling, take, replacement));
+        assertThrows(java.io.IOException.class, () -> store.replace(session, take, recording("APPLE", 700)));
+        assertThrows(java.io.IOException.class, () -> store.replace(session, take, recording(prompt.label, 0)));
+        assertArrayEquals(original, Files.readAllBytes(target));
+        store.replace(new LetterSampleStore.Session(1), take, replacement);
+        library = store.library();
+        assertEquals(32, library.size());
+        assertEquals(31, library.progress.count(1, type));
+        assertEquals(700, store.read(library.takes(1, type, 1).get(0)).samples[0]);
+        assertArrayEquals(original, Files.readAllBytes(other));
+        store.delete(library.takes(1, type, 1).get(0));
+        library = new LetterSampleStore(root).library();
+        assertEquals(1, library.progress.first(1, type).number);
+        assertEquals(60, library.progress.limit(1, type));
+        assertEquals(1, library.takes(1, type, 30).size());
+        assertTrue(library.takes(1, type, 1).isEmpty());
+        assertFalse(Files.exists(target));
+        assertArrayEquals(original, Files.readAllBytes(other));
+        assertEquals(31, store.export(root.resolve("after.zip")));
+    }
+
+    @Test public void quickTakesRemainIndividuallyPlayableAndLegacyIsNotAttributedToAChild() throws Exception {
+        Path root = folder.getRoot().toPath();
+        LetterSampleStore store = new LetterSampleStore(root);
+        store.saveQuick(session, 'A', recording("A", 300));
+        Path older = store.save(session, 'A', new short[]{10, -10}, 2);
+        Files.setLastModifiedTime(older, java.nio.file.attribute.FileTime.fromMillis(1000));
+        Files.copy(older, older.resolveSibling("legacy.wav"));
+        LetterSampleStore.Library library = store.library();
+        assertEquals(3, library.size());
+        assertEquals(0, library.startLetter(2));
+        assertEquals(1, library.startLetter(1));
+        assertEquals(1, library.takes(0, null, 0).size());
+        assertEquals(2, library.takes(1, null, 0).size());
+        assertEquals(300, store.read(library.takes(1, null, 0).get(0)).samples[0]);
+        LetterSampleStore.Take take = library.takes(1, null, 0).get(1);
+        assertEquals(10, store.read(take).samples[0]);
+        assertThrows(java.io.IOException.class, () -> new LetterSampleStore(root.resolve("foreign")).delete(take));
+        store.delete(take);
+        assertFalse(Files.exists(older));
+        assertEquals(2, store.library().size());
+        assertThrows(java.io.IOException.class, () -> store.read(take));
+        store.save(session, 'B', new short[]{10, -10}, 2);
+        Path broken = root.resolve("B").resolve("bad.wav");
+        Files.write(broken, new byte[400]);
+        assertThrows(java.io.IOException.class, () -> store.read(store.library().takes(0, null, 1).get(0)));
+    }
+
     @Test public void repeatedLettersHaveIndependentRecordingsAndMatchingTrainingLabels() throws Exception {
         Path root = folder.getRoot().toPath();
         Path samples = root.resolve("takes"), zip = root.resolve("letter-samples.zip");

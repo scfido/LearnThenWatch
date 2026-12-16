@@ -114,7 +114,9 @@ public final class MainActivity extends Activity {
         state.putParcelableArrayList("navigation", saved); super.onSaveInstanceState(state);
     }
     @Override public void onDestroy() { stopMedia(); handler.removeCallbacksAndMessages(null); super.onDestroy(); }
-    @Override public void onBackPressed() { goBack(); }
+    @Override public void onBackPressed() {
+        if (letterCollection == null || !letterCollection.handleBack()) goBack();
+    }
 
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
@@ -471,9 +473,12 @@ public final class MainActivity extends Activity {
         action("parent:reset", "清除学习与观看记录  ›", () -> go(new Screen("confirm", "reset")));
     }
     private void letterCollection() {
-        shell("字母发音采集", "轻量连读每轮 5 组，只需按住一次语音键。也可以切换任务，单独录音。");
+        content = TvUiTheme.column(this);
+        pageRoot = content;
         LetterSampleStore samples = new LetterSampleStore(getNoBackupFilesDir().toPath().resolve("letter-samples"));
-        letterCollection = new LetterCollectionScreen(this, theme, content, this::register, samples);
+        letterCollection = new LetterCollectionScreen(this, theme, content, samples);
+        defaultFocus = content.findViewWithTag("voice:record");
+        setContentView(content);
     }
     private void changeTheme() {
         if (!parentAuthenticated) { renderCurrent(); return; }

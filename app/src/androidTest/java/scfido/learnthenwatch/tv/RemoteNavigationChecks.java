@@ -152,7 +152,7 @@ final class RemoteNavigationChecks {
         LetterSampleStore samples = new LetterSampleStore(temporary);
         Path output = Files.createTempFile(LetterCollectionScreen.exportDirectory(context), "qa-letter-round-", ".zip");
         LinearLayout parent = (LinearLayout) field(activity, "content");
-        int[] visibility = new int[parent.getChildCount()];
+        View[] original = new View[parent.getChildCount()];
         LinearLayout[] form = new LinearLayout[1];
         LetterCollectionScreen[] screen = new LetterCollectionScreen[1];
         SyntheticLetters[] mic = new SyntheticLetters[1];
@@ -160,15 +160,11 @@ final class RemoteNavigationChecks {
         try {
             // Use the real screen and elapsed time, with a private fixture directory and synthetic microphone.
             main(() -> {
-                for (int i = 2; i < visibility.length; i++) {
-                    visibility[i] = parent.getChildAt(i).getVisibility();
-                    parent.getChildAt(i).setVisibility(View.GONE);
-                }
-                form[0] = new LinearLayout(activity);
-                form[0].setOrientation(LinearLayout.VERTICAL);
-                parent.addView(form[0]);
-                screen[0] = new LetterCollectionScreen(activity, (TvUiTheme) field(activity, "theme"), form[0],
-                        View::setTag, samples);
+                for (int i = 0; i < original.length; i++) original[i] = parent.getChildAt(i);
+                parent.removeAllViews();
+                form[0] = parent;
+                screen[0] = new LetterCollectionScreen(activity, (TvUiTheme) field(activity, "theme"), parent, samples);
+                parent.findViewWithTag("voice:record").requestFocus();
                 prompt[0] = form[0].findViewWithTag("voice:prompt");
                 record[0] = form[0].findViewWithTag("voice:record");
             });
@@ -184,7 +180,7 @@ final class RemoteNavigationChecks {
             main(() -> {
                 mic[0] = new SyntheticLetters(screen[0], 'B');
                 screen[0].beginSession(mic[0], null);
-                check(prompt[0].getText().toString().contains("准备读"), "starts with preparation before capturing");
+                check(((TextView) form[0].findViewWithTag("voice:phase")).getText().toString().contains("准备读"), "starts with preparation before capturing");
             });
             awaitUi(() -> mic[0].prompts.toString().equals("A"), 6000, "first cue opens after countdown");
             main(() -> record[0].performClick());
@@ -236,8 +232,8 @@ final class RemoteNavigationChecks {
         } finally {
             main(() -> {
                 if (screen[0] != null) screen[0].close();
-                if (form[0] != null) parent.removeView(form[0]);
-                for (int i = 2; i < visibility.length; i++) parent.getChildAt(i).setVisibility(visibility[i]);
+                parent.removeAllViews();
+                for (View view : original) parent.addView(view);
                 parent.findViewWithTag("voice:record").requestFocus();
             });
             samples.clear(output);
@@ -268,10 +264,15 @@ final class RemoteNavigationChecks {
                 "one microphone start, five distinct windows, automatic stop");
         check(store.progress().count(1, SpellingPlan.Type.LIGHT) == 0, "batch awaits parent confirmation");
         save("letter-light-review");
-        main(() -> form.findViewWithTag("voice:inspect").performClick());
-        settle(150);
-        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        checkFocus("voice:row:0");
         key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> check(field(screen, "player") != null, "OK plays the selected draft"));
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        checkFocus("voice:row:1");
+        main(() -> check(field(screen, "player") == null, "moving to another group stops playback"));
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        checkFocus("voice:record");
         main(() -> {
             check(prompt.getText().toString().contains("B N X Y Q") && form.findViewWithTag("voice:redo").isEnabled()
                     && !form.findViewWithTag("voice:replay").isEnabled(), "missing second group can be redone");
@@ -285,6 +286,61 @@ final class RemoteNavigationChecks {
         check(retry.prompts.toString().equals("BNXYQ"), "catch-up excludes earlier good groups and next round");
         main(record::performClick);
         awaitUi(() -> prompt.getText().toString().contains("T P C V Y"), 4000, "next hold starts at the next set");
+        save("letter-collection");
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        checkFocus("voice:page");
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> check(prompt.getText().toString().contains("A H K M R"), "previous page shows saved prompts"));
+        main(() -> form.findViewWithTag("voice:row:0").requestFocus());
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        awaitUi(() -> field(screen, "player") != null, 2500, "saved WAV played on TV");
+        save("letter-saved");
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> check(field(screen, "player") == null, "OK stops playback"));
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        checkFocus("voice:redo");
+        SyntheticLetters retake = new SyntheticLetters(screen, ' ');
+        main(() -> screen.beginSession(retake, null));
+        awaitUi(() -> retake.prompts.toString().equals("BNXYQ"), 5500, "retake uses only the selected saved group");
+        main(record::performClick);
+        main(() -> check(record.getText().toString().contains("确认替换"), "replacement requires explicit approval"));
+        LetterSampleStore.Take original = store.library().takes(1, SpellingPlan.Type.LIGHT, 1).get(0);
+        check(store.read(original).size == 6 * LetterRecording.RATE, "old recording is intact before confirmation");
+        main(record::performClick);
+        awaitUi(() -> record.getText().toString().contains("回听本组"), 4000, "retake remains selected after saving");
+        check(store.library().takes(1, SpellingPlan.Type.LIGHT, 1).size() == 1
+                && store.read(store.library().takes(1, SpellingPlan.Type.LIGHT, 1).get(0)).size == 10 * LetterRecording.RATE,
+                "saving a retake replaces only the original WAV");
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        checkFocus("voice:redo");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        checkFocus("voice:multiple");
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        awaitUi(() -> prompt.getText().toString().contains("B N X Y Q") && field(screen, "player") != null,
+                9500, "continuous playback advances from the first saved group to the second");
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        checkFocus("voice:multiple");
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        checkFocus("voice:skip");
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        settle(200);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        check(store.progress().count(1, SpellingPlan.Type.LIGHT) == 5, "delete defaults to cancel");
+        main(() -> form.findViewWithTag("voice:skip").performClick());
+        settle(200);
+        main(() -> ((android.app.AlertDialog) field(screen, "dialog")).getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick());
+        awaitUi(() -> record.getText().toString().contains("补录 1 组"), 4000, "deleting one group restores its gap");
+        main(() -> check(!form.findViewWithTag("voice:redo").isShown(), "one gap only has one recording action"));
+        check(store.progress().first(1, SpellingPlan.Type.LIGHT).number == 1 &&
+                store.progress().count(1, SpellingPlan.Type.LIGHT) == 4, "only the selected saved group was removed");
+        main(() -> ((TvUiTheme) field(activity, "theme")).refresh(ThemeMode.LIGHT, form));
+        settle(200);
+        save("letter-gap-light");
+        main(() -> ((TvUiTheme) field(activity, "theme")).refresh(ThemeMode.DARK, form));
     }
 
     private void checkSpellingCollection(LetterCollectionScreen screen, LinearLayout form,
@@ -300,8 +356,11 @@ final class RemoteNavigationChecks {
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         main(() -> {
             check(record.hasFocus() && prompt.getText().toString().contains("A P P L E"), "word task starts at APPLE");
-            check(!form.findViewWithTag("voice:choose").isEnabled(), "quick round controls hidden");
-            skip.performClick();
+        });
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
+        main(() -> {
             check(prompt.getText().toString().contains("B O O K"), "skip changes the prompt without a save");
         });
         SyntheticLetters silent = new SyntheticLetters(screen, 'B');
@@ -491,7 +550,9 @@ final class RemoteNavigationChecks {
 
         seek("parent:voice", KeyEvent.KEYCODE_DPAD_UP); key(KeyEvent.KEYCODE_DPAD_CENTER);
         checkPage("voice"); checkFocus("voice:record"); noReturnButtons();
-        check(!enabled("voice:replay") && !enabled("voice:redo"), "only relevant actions are available on entry");
+        awaitUi(() -> activity.getWindow().getDecorView().findViewWithTag("voice:mode").isEnabled(),
+                6000, "recording library is ready");
+        check(!enabled("voice:replay"), "the first gap has no replay action");
         if (XiaomiVoiceAssistant.isEnabled(context) && !PlaybackAccessService.isConnected()) {
             key(KeyEvent.KEYCODE_DPAD_CENTER);
             TextView notice = activity.getWindow().getDecorView().findViewWithTag("voice:status");
@@ -500,18 +561,24 @@ final class RemoteNavigationChecks {
                     "Xiaomi collection checks this build's service before requesting microphone access");
         }
         TextView prompt = activity.getWindow().getDecorView().findViewWithTag("voice:prompt");
-        seek("voice:mode", KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_UP);
+        checkFocus("voice:mode");
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         key(KeyEvent.KEYCODE_DPAD_UP);
         key(KeyEvent.KEYCODE_DPAD_CENTER);
         checkFocus("voice:record");
         String firstLetter = prompt.getText().toString();
-        seek("voice:choose", KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER);
-        key(firstLetter.endsWith("Z") ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);
-        key(KeyEvent.KEYCODE_DPAD_CENTER);
+        key(KeyEvent.KEYCODE_DPAD_LEFT);
+        if (firstLetter.equals("Z")) {
+            key(KeyEvent.KEYCODE_DPAD_UP);
+            key(KeyEvent.KEYCODE_DPAD_LEFT);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+        } else key(firstLetter.equals("E") || firstLetter.equals("J") || firstLetter.equals("O")
+                || firstLetter.equals("T") || firstLetter.equals("Y") ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);
         check(!prompt.getText().toString().equals(firstLetter), "remote chooses a starting letter");
         checkFocus("voice:record");
-        save("letter-collection");
         checkTimedCollection();
         key(KeyEvent.KEYCODE_BACK); checkPage("parent"); checkFocus("parent:voice");
 

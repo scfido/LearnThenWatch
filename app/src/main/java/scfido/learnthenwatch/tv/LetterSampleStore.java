@@ -8,12 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -109,6 +112,118 @@ final class LetterSampleStore {
             progress.add(Integer.parseInt(entry.speaker.substring(1)), SpellingPlan.Type.valueOf(entry.type), entry.number - 1);
         }
         return progress;
+    }
+
+    /** Only handles obtained from this store can be played, replaced or deleted. */
+    static final class Take {
+        private final Path path;
+        final String label;
+        final int speaker, index;
+        final SpellingPlan.Type type;
+        final long modified, bytes;
+
+        private Take(Path path, String folder) throws IOException {
+            Entry entry = new Entry(path, folder);
+            this.path = path;
+            label = entry.label;
+            speaker = entry.speaker.equals("unknown") ? 0 : Integer.parseInt(entry.speaker.substring(1));
+            type = TRAINING.equals(folder) ? SpellingPlan.Type.valueOf(entry.type) : null;
+            index = type == null ? ALPHABET.indexOf(label) : entry.number - 1;
+            modified = Files.getLastModifiedTime(path).toMillis();
+            bytes = Files.size(path);
+        }
+
+        String duration() {
+            return String.format(Locale.ROOT, "%.1f 秒", Math.max(0, bytes - 44) / (2.0 * SAMPLE_RATE));
+        }
+    }
+
+    /** Metadata only. PCM is loaded on demand for the selected take. Speaker 0 is legacy audio. */
+    static final class Library {
+        final SpellingPlan.Progress progress = new SpellingPlan.Progress();
+        private final Map<String, List<Take>> slots = new HashMap<>();
+        private int size;
+
+        private static String key(int speaker, SpellingPlan.Type type, int index) {
+            return speaker + "/" + type + "/" + index;
+        }
+
+        List<Take> takes(int speaker, SpellingPlan.Type type, int index) {
+            return slots.getOrDefault(key(speaker, type, index), Collections.emptyList());
+        }
+
+        int size() { return size; }
+
+        void add(Take take) {
+            List<Take> slot = slots.computeIfAbsent(key(take.speaker, take.type, take.index), k -> new ArrayList<>());
+            int pos = 0;
+            while (pos < slot.size() && slot.get(pos).modified > take.modified) pos++;
+            slot.add(pos, take);
+            if (take.type != null) progress.add(take.speaker, take.type, take.index);
+            size++;
+        }
+
+        int startLetter(int speaker) {
+            int best = 0;
+            for (int i = 1; i < ALPHABET.length(); i++)
+                if (takes(speaker, null, i).size() < takes(speaker, null, best).size()) best = i;
+            return best;
+        }
+    }
+
+    Library library() throws IOException {
+        Library library = new Library();
+        for (String folder : folders()) {
+            removeIncomplete(root.resolve(folder), "recording-*.part");
+            for (Path path : samples(folder)) library.add(new Take(path, folder));
+        }
+        return library;
+    }
+
+    Take saveQuick(Session owner, char letter, LetterRecording.Clip clip) throws IOException {
+        if (!String.valueOf(letter).equals(clip.label)) throw new IOException("Unexpected letter");
+        return new Take(save(owner, letter, clip.samples, clip.size), clip.label);
+    }
+
+    Take saveGroup(Session owner, SpellingPlan prompt, LetterRecording.Clip clip) throws IOException {
+        if (!prompt.label.equals(clip.label)) throw new IOException("Unexpected prompt");
+        return new Take(save(owner, prompt, clip.samples, clip.size), TRAINING);
+    }
+
+    private Path checked(Take take) throws IOException {
+        Path file = take.path;
+        if (!root.resolve(take.type == null ? take.label : TRAINING).equals(file.getParent())
+                || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                || Files.size(file) != take.bytes || Files.getLastModifiedTime(file).toMillis() != take.modified)
+            throw new IOException("Recording changed or unavailable");
+        return file;
+    }
+
+    void delete(Take take) throws IOException { Files.delete(checked(take)); }
+
+    void replace(Session owner, Take take, LetterRecording.Clip clip) throws IOException {
+        if (take.speaker != owner.speaker || !take.label.equals(clip.label) || clip.reviewProblem() != null)
+            throw new IOException("Invalid replacement");
+        writeTake(checked(take), clip.samples, clip.size, true);
+    }
+
+    LetterRecording.Clip read(Take take) throws IOException {
+        Path path = checked(take);
+        // App-generated files have a fixed 44-byte header. Bound the read before allocating PCM.
+        if (take.bytes <= 44 || take.bytes > 44 + SAMPLE_RATE * 2 * 20 || take.bytes % 2 != 0)
+            throw new IOException("Invalid WAV length");
+        ByteBuffer wav = ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
+        if (wav.limit() != take.bytes || wav.getInt(0) != 0x46464952 || wav.getInt(4) != take.bytes - 8
+                || wav.getInt(8) != 0x45564157 || wav.getInt(12) != 0x20746d66 || wav.getInt(16) != 16
+                || wav.getShort(20) != 1 || wav.getShort(22) != 1 || wav.getInt(24) != SAMPLE_RATE
+                || wav.getShort(34) != 16 || wav.getInt(36) != 0x61746164 || wav.getInt(40) != take.bytes - 44)
+            throw new IOException("Invalid WAV format");
+        int count = (wav.limit() - 44) / 2;
+        LetterRecording.Clip clip = new LetterRecording.Clip(take.label, (count + SAMPLE_RATE - 1) / SAMPLE_RATE);
+        wav.position(44);
+        wav.asShortBuffer().get(clip.samples, 0, count);
+        clip.size = count;
+        return clip;
     }
 
     Path save(Session session, SpellingPlan prompt, short[] pcm, int count) throws IOException {

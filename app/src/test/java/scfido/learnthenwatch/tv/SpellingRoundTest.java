@@ -18,10 +18,22 @@ import static scfido.learnthenwatch.tv.SpellingPlan.Type.*;
 public class SpellingRoundTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
     private final LetterSampleStore.Session owner = new LetterSampleStore.Session(1);
-    private final SpellingPlan.Progress progress = new SpellingPlan.Progress();
+    private final LetterSampleStore.Library library = new LetterSampleStore.Library();
+    private final SpellingPlan.Progress progress = library.progress;
 
     private SpellingRound nextRound() {
         return new SpellingRound(progress.groups(1, progress.first(1, LIGHT), false));
+    }
+
+    @Test public void choosingOneLightRowDoesNotStartItsNeighbours() {
+        SpellingPlan item = new SpellingPlan(LIGHT, 1);
+        SpellingRound one = new SpellingRound(java.util.Collections.singletonList(item), true);
+        assertFalse(one.continuous());
+        assertEquals(item.seconds(), one.seconds());
+        assertNull(one.capture(audio(one, 500)));
+        assertFalse(one.advance());
+        assertEquals("BNXYQ", one.current().clip.label);
+        assertEquals(1, one.accepted());
     }
 
     private LetterRecording.Clip audio(SpellingRound round, int amplitude) {
@@ -59,7 +71,7 @@ public class SpellingRoundTest {
             round.review();
             assertEquals(5, round.accepted());
             assertEquals(n * 5, store.progress().total());
-            round.committed(round.save(store, owner), progress, 1);
+            round.committed(round.save(store, owner), library);
             assertEquals(0, round.accepted());
         }
         assertEquals(178, allSeconds);
@@ -102,7 +114,7 @@ public class SpellingRoundTest {
         assertEquals(2, round.accepted());
         assertFalse(round.advance());
         LetterSampleStore store = new LetterSampleStore(folder.getRoot().toPath());
-        round.committed(round.save(store, owner), progress, 1);
+        round.committed(round.save(store, owner), library);
         SpellingRound retry = nextRound();
         assertEquals(3, retry.size());
         assertEquals(1, retry.group(0).prompt.number);
@@ -114,7 +126,7 @@ public class SpellingRoundTest {
         retry.review();
         retry.select(1);
         retry.discard();
-        retry.committed(retry.save(store, owner), progress, 1);
+        retry.committed(retry.save(store, owner), library);
         assertEquals(1, nextRound().size());
         assertEquals(2, nextRound().current().prompt.number);
     }
@@ -154,12 +166,12 @@ public class SpellingRoundTest {
         Path blocked = Files.createDirectories(root.resolve("ctc").resolve(owner.prefix + "LIGHT_3_" + round.group(2).prompt.label + ".wav"));
         List<SpellingRound.Group> confirmed = round.save(store, owner);
         assertEquals(2, confirmed.size());
-        round.committed(confirmed, progress, owner.speaker);
+        round.committed(confirmed, library);
         assertEquals(3, round.accepted());
         assertEquals(2, round.current().prompt.number);
         assertEquals(2, store.progress().total());
         Files.delete(blocked);
-        round.committed(round.save(store, owner), progress, owner.speaker);
+        round.committed(round.save(store, owner), library);
         assertEquals(5, store.progress().total());
         assertEquals(5, nextRound().current().prompt.number);
     }

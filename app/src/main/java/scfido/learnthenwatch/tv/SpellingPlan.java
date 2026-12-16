@@ -61,10 +61,14 @@ final class SpellingPlan {
     final String label;
 
     SpellingPlan(Type type, int number) {
+        this(type, number, generate(type, number));
+    }
+
+    SpellingPlan(Type type, int number, String label) {
         if (number < 0) throw new IllegalArgumentException("Negative prompt number");
         this.type = type;
         this.number = number;
-        this.label = generate(type, number);
+        this.label = label;
     }
 
     String display() {
@@ -82,6 +86,7 @@ final class SpellingPlan {
     }
 
     private static String generate(Type type, int number) {
+        if (number < 0) throw new IllegalArgumentException("Negative prompt number");
         // Do not depend on the order in which the family opens or skips exercises.
         Random random = new Random(31L * type.name().hashCode() + 1000003L * number);
         switch (type) {
@@ -140,8 +145,18 @@ final class SpellingPlan {
         }
 
         void add(int speaker, Type type, int number) {
-            saved(speaker, type).set(number);
-            total++;
+            BitSet done = saved(speaker, type);
+            if (!done.get(number)) {
+                done.set(number);
+                total++;
+            }
+        }
+
+        // A deletion in an earlier cycle must not hide later recordings.
+        int limit(int speaker, Type type) {
+            BitSet done = saved(speaker, type);
+            int slots = Math.max(done.length(), done.nextClearBit(0) + 1);
+            return ((slots + type.target - 1) / type.target) * type.target;
         }
 
         int total() { return total; }
